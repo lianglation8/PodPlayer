@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">音乐播放器</string>
+    <string name="play">播放</string>
+    <string name="pause">暂停</string>
+    <string name="forward">快进</string>
+    <string name="backward">快退</string>
+</resources>

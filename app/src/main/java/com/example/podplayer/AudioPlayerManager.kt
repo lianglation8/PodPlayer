@@ -1,0 +1,235 @@
+package com.example.podplayer
+
+import android.content.Context
+import android.net.Uri
+import com.google.android.exoplayer2.C
+import com.google.android.exoplayer2.ExoPlayer
+import com.google.android.exoplayer2.MediaItem
+import com.google.android.exoplayer2.MediaMetadata
+import com.google.android.exoplayer2.PlaybackException
+import com.google.android.exoplayer2.Player
+import com.google.android.exoplayer2.PlaybackParameters
+import java.util.concurrent.CopyOnWriteArrayList
+
+
+// ✅ 进程级单例：持有应用级（applicationContext）的 ExoPlayer 实例。
+//    - 横竖屏切换 / Activity 重建时播放器不被销毁，播放连续不中断；
+//    - MainActivity（界面）与 PlaybackService（锁屏/通知栏控制）共享同一个播放器。
+//    使用前须先调用 init(context)（主线程调用、幂等）。
+object AudioPlayerManager {
+
+    private var appContext: Context? = null
+    private var player: ExoPlayer? = null
+    private var currentMediaItem: MediaItem? = null
+    // ✅ 支持多个监听者：界面层与 PlaybackService 各自注册，互不覆盖
+    private val playbackListeners = CopyOnWriteArrayList<PlaybackListener>()
+    // ✅ 记住当前倍速，播放新媒体时自动应用
+    private var playbackSpeed: Float = 1.0f
+
+    // ✅ 当前曲目元数据（通知栏/锁屏标题显示用）
+    var currentTitle: String? = null
+        private set
+    var currentArtist: String? = null
+        private set
+    
+    interface PlaybackListener {
+        fun onProgressUpdate(position: Long, duration: Long)
+        fun onPlaybackStateChanged(isPlaying: Boolean)
+        fun onPlaybackCompleted()
+
+        // ✅ 播放出错（文件缺失、格式不受支持等）时回调，向用户给出明确提示
+        fun onPlayerError(message: String) {}
+    }
+    
+    /**
+     * ✅ 初始化播放器（幂等，需在主线程调用）：使用 applicationContext，
+     *    保证播放器生命周期独立于 Activity，横竖屏切换/界面重建时播放不中断。
+     */
+    fun init(context: Context) {
+        if (player != null) return
+        appContext = context.applicationContext
+        initializePlayer()
+    }
+    
+    private fun initializePlayer() {
+        val context = appContext ?: return
+        player = ExoPlayer.Builder(context).build().apply {
+            // ✅ 熄屏（锁屏）期间保持 CPU 唤醒，避免系统休眠导致播放中断（需 WAKE_LOCK 权限）
+            setWakeMode(C.WAKE_MODE_LOCAL)
+            addListener(object : Player.Listener {
+                override fun onPlaybackStateChanged(state: Int) {
+                    when (state) {
+                        Player.STATE_READY -> {
+                            notifyPlaybackStateChanged(isPlaying)
+                        }
+                        Player.STATE_ENDED -> {
+                            notifyPlaybackCompleted()
+                        }
+                    }
+                }
+
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    // ✅ 播放/暂停状态变化（prepare 完成、暂停、恢复）同步给界面与服务
+                    notifyPlaybackStateChanged(isPlaying)
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    // ✅ 此前播放错误被静默吞掉，表现为"无法播放、时间戳不走"；现在明确暴露原因
+                    val reason = when (error.errorCode) {
+                        PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
+                        PlaybackException.ERROR_CODE_IO_NO_PERMISSION,
+                        PlaybackException.ERROR_CODE_IO_UNSPECIFIED ->
+                            "音频文件无法读取"
+                        PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+                        PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+                        PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
+                        PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED ->
+                            "音频容器格式不受支持"
+                        PlaybackException.ERROR_CODE_DECODING_FAILED,
+                        PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+                        PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+                        PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
+                        PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED ->
+                            "设备缺少该格式的音频解码器（如 WMA）"
+                        else ->
+                            "播放出错"
+                    }
+                    notifyError("$reason（${error.errorCodeName}）")
+                }
+            })
+        }
+    }
+    
+    // ✅ 播放队列中的歌曲：自动携带标题/艺术家元数据（供锁屏与通知栏显示）；
+    //    MediaItem.fromUri 同时支持 http/https 网络流与 content:// 本地文件
+    fun play(song: Song) {
+        val path = song.filePath ?: return
+        playInternal(Uri.parse(path), song.title, song.artist)
+    }
+
+    fun play(url: String, title: String? = null, artist: String? = null) {
+        playInternal(Uri.parse(url), title, artist)
+    }
+
+    fun playLocalFile(uri: Uri, title: String? = null, artist: String? = null) {
+        playInternal(uri, title, artist)
+    }
+
+    private fun playInternal(uri: Uri, title: String?, artist: String?) {
+        currentTitle = title
+        currentArtist = artist
+        // ✅ 用局部变量，避免 apply 块内裸写 currentMediaItem 被解析为 ExoPlayer 的同名属性
+        // （Player.getCurrentMediaItem() 在 prepare 前为 null，曾导致点击播放即 NPE 闪退）
+        val metadata = MediaMetadata.Builder()
+            .setDisplayTitle(title)
+            .setTitle(title)
+            .setArtist(artist)
+            .build()
+        val mediaItem = MediaItem.Builder()
+            .setUri(uri)
+            .setMediaMetadata(metadata)
+            .build()
+        currentMediaItem = mediaItem
+        player?.apply {
+            // ✅ 按当前播放顺序模式设置循环：单曲循环由播放器内部无缝实现
+            //    （切歌逻辑见 PlaybackQueue.nextIndex）
+            repeatMode =
+                if (PlaybackQueue.orderMode == PlaybackQueue.ORDER_REPEAT_ONE) {
+                    Player.REPEAT_MODE_ONE
+                } else {
+                    Player.REPEAT_MODE_OFF
+                }
+            setMediaItem(mediaItem)
+            prepare()
+            // ✅ prepare之后应用当前倍速，避免被setMediaItem重置
+            playbackParameters = PlaybackParameters(playbackSpeed)
+            playWhenReady = true
+        }
+    }
+    
+    fun pause() {
+        player?.pause()
+    }
+    
+    fun resume() {
+        val p = player ?: return
+        if (p.playbackState == Player.STATE_IDLE) {
+            // ✅ stop() 后再点播放：重新加载当前曲目从头播放（与旧版行为一致）
+            val item = currentMediaItem ?: return
+            p.setMediaItem(item)
+            p.prepare()
+            p.playbackParameters = PlaybackParameters(playbackSpeed)
+            p.playWhenReady = true
+        } else {
+            p.play()
+        }
+    }
+    
+    fun stop() {
+        player?.stop()
+    }
+    
+    fun seekTo(positionMs: Long) {
+        player?.seekTo(positionMs)
+    }
+
+    fun getCurrentPosition(): Long {
+        return player?.currentPosition ?: 0L
+    }
+    
+    fun getDuration(): Long {
+        val duration = player?.duration ?: 0L
+        // ✅ 未就绪时 ExoPlayer 返回 C.TIME_UNSET（极大负值），必须防护，否则进度条上限会异常
+        return if (duration == C.TIME_UNSET || duration < 0) 0L else duration
+    }
+    
+    fun setVolume(volume: Float) {
+        player?.volume = volume
+    }
+    
+    fun setPlaybackSpeed(speed: Float) {
+        // ✅ 保存倍速，播放新歌曲时自动应用
+        playbackSpeed = speed
+        player?.playbackParameters = PlaybackParameters(speed)
+    }
+
+    // ✅ 多监听者注册/注销：界面层在 onCreate/onDestroy 注册与注销，
+    //    PlaybackService 在 onCreate/onDestroy 注册与注销
+    fun addPlaybackListener(listener: PlaybackListener) {
+        playbackListeners.addIfAbsent(listener)
+    }
+
+    fun removePlaybackListener(listener: PlaybackListener) {
+        playbackListeners.remove(listener)
+    }
+
+    // ---------- ✅ 供 PlaybackService（媒体会话/通知）读取的播放状态 ----------
+
+    fun isPlaying(): Boolean = player?.isPlaying ?: false
+
+    // 是否有"进行中"的播放内容（已加载且未停止/未出错）
+    fun isPlaybackActive(): Boolean {
+        val p = player ?: return false
+        return currentMediaItem != null && p.playbackState != Player.STATE_IDLE
+    }
+
+    // 正在缓冲（加载中），用于锁屏媒体卡片的状态显示
+    fun isBuffering(): Boolean = player?.playbackState == Player.STATE_BUFFERING
+
+    val currentSpeed: Float
+        get() = playbackSpeed
+
+    // ---------- ✅ 内部事件分发工具 ----------
+
+    private fun notifyPlaybackStateChanged(isPlaying: Boolean) {
+        playbackListeners.forEach { it.onPlaybackStateChanged(isPlaying) }
+    }
+
+    private fun notifyPlaybackCompleted() {
+        playbackListeners.forEach { it.onPlaybackCompleted() }
+    }
+
+    private fun notifyError(message: String) {
+        playbackListeners.forEach { it.onPlayerError(message) }
+    }
+}

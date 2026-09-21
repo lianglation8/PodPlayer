@@ -1,5 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- ✅ 音频媒体读取权限：用于"添加音乐"文件选择页面扫描设备中的音乐文件 -->
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+
+    <!-- ✅ 前台播放服务：锁屏/通知栏播放控制（mediaPlayback 类型前台服务） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- ✅ Android 13+ 通知权限：锁屏/通知栏的播放控制通知需要用户授权 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- ✅ 熄屏播放时保持 CPU 唤醒（ExoPlayer setWakeMode），避免系统休眠中断播放 -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+
 
     <application
         android:allowBackup="true"
@@ -9,14 +24,50 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.PodPlayer">
 
+        <!-- ✅ configChanges：横竖屏切换不再重建 Activity，播放中的音乐不会中断/从头开始 -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- ✅ 音乐文件选择页面：浏览设备文件夹，多选音乐文件加入播放队列 -->
+        <activity
+            android:name=".FilePickerActivity"
+            android:exported="false" />
+
+        <!-- ✅ 播放列表管理页面：队列式列表，末尾空行加号新增播放列表（弹窗命名） -->
+        <activity
+            android:name=".PlaylistActivity"
+            android:exported="false" />
+
+        <!-- ✅ 播放列表歌曲页面：显示该列表内的音乐文件，可添加/移除歌曲 -->
+        <activity
+            android:name=".PlaylistDetailActivity"
+            android:exported="false" />
+
+        <!-- ✅ 前台播放服务：持有媒体会话，提供锁屏/通知栏/耳机的播放控制 -->
+        <service
+            android:name=".PlaybackService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </service>
+
+        <!-- ✅ 媒体按键接收器：进程被杀后耳机/蓝牙媒体按键仍能唤醒服务恢复控制 -->
+        <receiver
+            android:name="androidx.media.session.MediaButtonReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

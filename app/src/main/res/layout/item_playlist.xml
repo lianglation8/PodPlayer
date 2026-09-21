@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ✅ 播放列表行（两种形态共用此布局，由 Adapter 控制可见性）：
+     普通行 = 左侧列表名称、加号隐藏；
+     末尾空行 = 名称隐藏、靠右显示加号按钮 -->
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="56dp"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:paddingStart="16dp"
+    android:paddingEnd="8dp"
+    android:layout_marginBottom="6dp"
+    android:background="#FFFFFF">
+
+    <!-- 播放列表名称（末尾空行时隐藏） -->
+    <TextView
+        android:id="@+id/playlistNameTextView"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:textSize="16sp"
+        android:textColor="#333333"
+        android:singleLine="true"
+        android:ellipsize="end" />
+
+    <!-- ✅ 加号按钮：仅在末尾空行显示，点击新增播放列表 -->
+    <ImageButton
+        android:id="@+id/addPlaylistImageButton"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:src="@drawable/ic_add"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="新增播放列表"
+        android:padding="8dp" />
+</LinearLayout>

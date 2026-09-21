@@ -4,10 +4,10 @@
     <selectionStates>
       <SelectionState runConfigName="PostPlayer">
         <option name="selectionMode" value="DROPDOWN" />
-        <DropdownSelection timestamp="2026-02-08T15:47:09.821365500Z">
+        <DropdownSelection timestamp="2026-09-19T15:33:54.718430500Z">
           <Target type="DEFAULT_BOOT">
             <handle>
-              <DeviceId pluginId="LocalEmulator" identifier="path=C:\Users\Daxj\.android\avd\Medium_Phone.avd" />
+              <DeviceId pluginId="PhysicalDevice" identifier="serial=97f857c4" />
             </handle>
           </Target>
         </DropdownSelection>

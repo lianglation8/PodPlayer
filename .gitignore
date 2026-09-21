@@ -13,3 +13,11 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# 开发过程临时验证截图（不入库）
+/test_*.png
+/verify_*.png
+
+# 临时提交信息文件
+COMMIT_MSG_TMP.txt
+

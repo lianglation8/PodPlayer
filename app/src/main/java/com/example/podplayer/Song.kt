@@ -11,5 +11,6 @@ data class Song(
     val format: String = "MP3",
     val bitrate: String = "128kbps",
     val fileSize: String = "0MB",
+    val filePath: String? = null, 
     val isPlaying: Boolean = false
 )

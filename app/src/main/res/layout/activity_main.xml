@@ -6,14 +6,13 @@
     android:layout_height="match_parent"
     android:background="#F5F5F5">
 
-    <!-- 播放列表标题（"全部播放" - 顶部） -->
-    <LinearLayout
+    <!-- ✅ 顶部播放列表行：列表名 label 靠左（代替原"全部播放"标题），歌曲数与"全部播放"图标靠右；
+         ✅ 应用 Logo 已上移到系统标题栏（ActionBar 左侧） -->
+    <FrameLayout
         android:id="@+id/playlistHeaderLayout"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:padding="16dp"
+        android:padding="12dp"
         android:background="?android:attr/selectableItemBackground"
         android:clickable="true"
         android:focusable="true"
@@ -22,32 +21,55 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent">
 
-        <TextView
-            android:id="@+id/playlistTitleTextView"
-            android:layout_width="0dp"
+        <!-- 左侧：列表名 label / 弹性空白 / 右侧：歌曲数 / 全部播放图标 -->
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="全部播放"
-            android:textSize="18sp"
-            android:textStyle="bold"
-            android:textColor="#333333" />
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
 
-        <TextView
-            android:id="@+id/songCountTextView"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="8 首歌曲"
-            android:textSize="14sp"
-            android:textColor="#666666"
-            android:layout_marginEnd="8dp" />
+            <!-- ✅ 当前播放列表名称 label：靠左显示，代替原"全部播放"标题。
+                 播放中的歌曲属于某个播放列表时显示该列表名（属于多个时取第一个），不属于则显示「全部」 -->
+            <TextView
+                android:id="@+id/currentPlaylistLabelTextView"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_playlist_label"
+                android:paddingStart="10dp"
+                android:paddingTop="3dp"
+                android:paddingEnd="10dp"
+                android:paddingBottom="3dp"
+                android:maxWidth="150dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="全部"
+                android:textSize="13sp"
+                android:textColor="#1976D2" />
 
-        <ImageView
-            android:layout_width="20dp"
-            android:layout_height="20dp"
-            android:src="@drawable/ic_play_all"
-            app:tint="#1976D2" />
+            <!-- 弹性空白：把歌曲数与图标推到行最右侧 -->
+            <Space
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
 
-    </LinearLayout>
+            <TextView
+                android:id="@+id/songCountTextView"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="8 首歌曲"
+                android:textSize="14sp"
+                android:textColor="#666666"
+                android:layout_marginEnd="8dp" />
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:src="@drawable/ic_play_all"
+                app:tint="#1976D2" />
+
+        </LinearLayout>
+
+    </FrameLayout>
 
     <!-- 歌曲列表 -->
     <androidx.recyclerview.widget.RecyclerView
@@ -81,7 +103,7 @@
             android:src="@drawable/ic_add_music"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="添加本地歌曲"
-            android:layout_marginEnd="16dp"
+            android:layout_marginEnd="12dp"
             android:padding="8dp" />
 
         <!-- 搜索按钮 -->
@@ -92,7 +114,7 @@
             android:src="@drawable/ic_search"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="搜索"
-            android:layout_marginEnd="16dp"
+            android:layout_marginEnd="12dp"
             android:padding="8dp" />
 
         <!-- 排序按钮 -->
@@ -103,7 +125,7 @@
             android:src="@drawable/ic_sort"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="排序"
-            android:layout_marginEnd="16dp"
+            android:layout_marginEnd="12dp"
             android:padding="8dp" />
 
         <!-- 更多选项按钮 -->
@@ -116,19 +138,31 @@
             android:contentDescription="更多选项"
             android:padding="8dp" />
 
+        <!-- ✅ 设置按钮（三点图标，横条最右端，点击弹出设置页面） -->
+        <ImageButton
+            android:id="@+id/settingsButton"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:src="@drawable/ic_more_vertical"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="设置"
+            android:layout_marginStart="12dp"
+            android:padding="8dp" />
+
     </LinearLayout>
 
-    <!-- 当前播放歌曲信息 -->
+    <!-- ✅ 当前播放歌曲信息 panel：背景用标题栏同色 RGB(180,225,180)，
+         文字用标题栏"PodPlayer"同色 RGB(135,0,20)，与上方歌曲列表明显区分 -->
     <TextView
         android:id="@+id/songTitleTextView"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="歌曲标题 - 艺术家"
         android:textSize="16sp"
-        android:textColor="#333333"
+        android:textColor="#870014"
         android:gravity="center"
         android:padding="8dp"
-        android:background="#FFFFFF"
+        android:background="#B4E1B4"
         app:layout_constraintBottom_toTopOf="@+id/seekBarLayout"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent" />
@@ -191,64 +225,86 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center"
-        android:padding="16dp"
+        android:padding="8dp"
         android:background="#FFFFFF"
         app:layout_constraintBottom_toTopOf="@+id/volumeOptionsLayoutBottom"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent">
 
+        <!-- ✅ 播放顺序按钮（顺序播放/重复播放/乱序播放，点击循环切换） -->
+        <ImageButton
+            android:id="@+id/playOrderButton"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:src="@drawable/ic_order_sequential"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="播放顺序"
+            android:layout_marginEnd="8dp"
+            android:padding="6dp" />
+
         <!-- 播放速度按钮 -->
         <ImageButton
             android:id="@+id/speedButton"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:src="@drawable/ic_speed"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="播放速度"
-            android:padding="8dp" />
+            android:padding="6dp" />
 
         <!-- 快退按钮 -->
         <ImageButton
             android:id="@+id/backwardButton"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:src="@drawable/ic_rewind"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="快退"
-            android:layout_marginStart="16dp"
-            android:padding="8dp" />
+            android:layout_marginStart="8dp"
+            android:padding="6dp" />
 
         <!-- 播放/暂停按钮（居中突出） -->
         <ImageButton
             android:id="@+id/playPauseButton"
-            android:layout_width="64dp"
-            android:layout_height="64dp"
-            android:src="@drawable/ic_pause"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:src="@drawable/ic_play"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="播放/暂停"
-            android:layout_marginHorizontal="24dp"
-            android:padding="12dp" />
+            android:layout_marginHorizontal="12dp"
+            android:padding="10dp" />
 
         <!-- 快进按钮 -->
         <ImageButton
             android:id="@+id/forwardButton"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:src="@drawable/ic_fast_forward"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="快进"
-            android:padding="8dp" />
+            android:padding="6dp" />
 
         <!-- 音量控制按钮 -->
         <ImageButton
             android:id="@+id/volumeButton"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:src="@drawable/ic_volume"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="音量控制"
-            android:layout_marginStart="16dp"
-            android:padding="8dp" />
+            android:layout_marginStart="8dp"
+            android:padding="6dp" />
+
+        <!-- ✅ 添加按钮（音量键右侧，点击弹出上拉菜单：添加列表 / 添加音乐） -->
+        <ImageButton
+            android:id="@+id/addButton"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:src="@drawable/ic_add"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="添加"
+            android:layout_marginStart="8dp"
+            android:padding="6dp" />
 
     </LinearLayout>
 

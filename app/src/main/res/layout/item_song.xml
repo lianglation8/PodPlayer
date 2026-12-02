@@ -28,7 +28,7 @@
             android:layout_height="24dp"
             android:src="@drawable/ic_delete"
             android:layout_marginStart="8dp"
-            android:tint="@android:color/white" />
+            app:tint="@android:color/white" />
 
     </LinearLayout>
 
@@ -90,6 +90,14 @@
                 </LinearLayout>
 
             </LinearLayout>
+
+            <!-- ✅ 多选模式的勾选框：长按歌曲进入多选后显示（默认隐藏） -->
+            <CheckBox
+                android:id="@+id/songSelectCheckBox"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:visibility="gone" />
 
             <ImageButton
                 android:id="@+id/songMoreButton"

@@ -7,4 +7,12 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+
+    <!-- ✅ 应用统一强调色（MainActivity 播放页标题栏、FilePickerActivity 添加音乐页标题栏、
+         主界面正在播放歌曲信息行 songTitleTextView 共用）：
+         背景 #009966（深绿），文字 #FFFF66（亮黄）。
+         注：本项目 colors 采用 8 位 #AARRGGBB 格式（FF = 不透明），
+         即 #FF009966 = 不透明的 #009966、#FFFFFF66 = 不透明的 #FFFF66 -->
+    <color name="title_bar_background">#FF009966</color>
+    <color name="title_bar_text">#FFFFFF66</color>
 </resources>

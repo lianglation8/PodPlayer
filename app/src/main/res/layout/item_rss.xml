@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ✅ RSS 订阅行（两种形态共用此布局，由 Adapter 控制可见性）：
+     普通行 = 左侧 RSS 名称/地址、加号隐藏；
+     末尾空行 = 文本区隐藏、靠右显示加号按钮 -->
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="56dp"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:paddingStart="16dp"
+    android:paddingEnd="8dp"
+    android:layout_marginBottom="6dp"
+    android:background="#FFFFFF">
+
+    <!-- RSS 名称与地址（末尾空行时隐藏） -->
+    <LinearLayout
+        android:id="@+id/rssTextContainer"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/rssNameTextView"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="#333333"
+            android:singleLine="true"
+            android:ellipsize="end" />
+
+        <TextView
+            android:id="@+id/rssUrlTextView"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="12sp"
+            android:textColor="#888888"
+            android:singleLine="true"
+            android:ellipsize="middle" />
+    </LinearLayout>
+
+    <!-- ✅ 加号按钮：仅在末尾空行显示，点击新增 RSS 订阅 -->
+    <ImageButton
+        android:id="@+id/addRssImageButton"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:src="@drawable/ic_add"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="新增RSS"
+        android:padding="8dp" />
+</LinearLayout>

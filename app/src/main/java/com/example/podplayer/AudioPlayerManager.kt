@@ -1,6 +1,7 @@
 package com.example.podplayer
 
 import android.content.Context
+import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import com.google.android.exoplayer2.C
 import com.google.android.exoplayer2.ExoPlayer
@@ -9,7 +10,10 @@ import com.google.android.exoplayer2.MediaMetadata
 import com.google.android.exoplayer2.PlaybackException
 import com.google.android.exoplayer2.Player
 import com.google.android.exoplayer2.PlaybackParameters
+import com.google.android.exoplayer2.audio.AudioAttributes
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.math.log10
+import kotlin.math.roundToInt
 
 
 // ✅ 进程级单例：持有应用级（applicationContext）的 ExoPlayer 实例。
@@ -56,6 +60,10 @@ object AudioPlayerManager {
         player = ExoPlayer.Builder(context).build().apply {
             // ✅ 熄屏（锁屏）期间保持 CPU 唤醒，避免系统休眠导致播放中断（需 WAKE_LOCK 权限）
             setWakeMode(C.WAKE_MODE_LOCAL)
+            // ✅ 设置默认音频属性以生成本播放器的音频会话 id（audioSessionId），
+            //    供 LoudnessEnhancer 挂载实现 >100% 的音量放大；
+            //    handleAudioFocus=false 不改变既有焦点行为
+            setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus = */ false)
             addListener(object : Player.Listener {
                 override fun onPlaybackStateChanged(state: Int) {
                     when (state) {
@@ -184,7 +192,66 @@ object AudioPlayerManager {
     }
     
     fun setVolume(volume: Float) {
-        player?.volume = volume
+        // ✅ ExoPlayer 流内增益仅支持 0.0~1.0（超出会被静默钳制回 1.0，且不产生任何放大效果）；
+        //    100% 以上的音量放大统一由 setBoostPercent（LoudnessEnhancer 会话增益）实现
+        player?.volume = volume.coerceIn(0f, 1f)
+    }
+
+    // ---------- ✅ 音量放大（>100%）：LoudnessEnhancer 挂载在播放器音频会话上 ----------
+    // 背景：ExoPlayer 的 player.volume 只支持 0.0~1.0（1.0 即原声 unity gain），
+    // 此前 200%/300% 直接传 2.0f/3.0f 会被钳制为 1.0，表现为"调到 100% 后音量无法再增大"。
+    // 真正的超量放大需要用音频特效（LoudnessEnhancer）在本播放器的音频会话上叠加增益。
+
+    private var loudnessEnhancer: LoudnessEnhancer? = null
+
+    // 当前音量放大倍数（100/200/300；100 表示无放大）
+    private var boostPercent: Int = 100
+
+    val currentBoostPercent: Int
+        get() = boostPercent
+
+    /**
+     * ✅ 应用音量放大倍数（100~300）：
+     *    - 100%：关闭软件增益（系统媒体音量恢复为唯一音量来源）；
+     *    - >100%：在播放器音频会话上挂 LoudnessEnhancer 做软件增益
+     *      （200% ≈ +6.0dB，300% ≈ +9.5dB，换算公式 20·log10(倍数) dB）。
+     *    设备不支持（会话特效创建失败）时返回 false，调用方应回退到 100% 并提示。
+     */
+    fun setBoostPercent(percent: Int): Boolean {
+        val target = percent.coerceIn(100, 300)
+        if (target <= 100) {
+            try {
+                loudnessEnhancer?.enabled = false
+            } catch (_: Exception) {
+                // 特效已被系统释放/失效：忽略，状态仍按无放大记录
+            }
+            boostPercent = 100
+            return true
+        }
+        val sessionId = player?.audioSessionId ?: return false
+        if (sessionId == C.AUDIO_SESSION_ID_UNSET) return false
+        val enhancer = loudnessEnhancer ?: try {
+            LoudnessEnhancer(sessionId).also { loudnessEnhancer = it }
+        } catch (_: Exception) {
+            // 个别设备上会话特效创建失败（无效会话 id 等）
+            return false
+        }
+        // 增益换算：放大倍数 ratio → 20·log10(ratio) dB → ×100 转毫贝（mB）
+        val gainMb = (2000.0 * log10(target / 100.0)).roundToInt()
+        return try {
+            enhancer.setTargetGain(gainMb)
+            enhancer.enabled = true
+            boostPercent = target
+            true
+        } catch (_: Exception) {
+            // 启用失败：释放并回退为不可用，由调用方决定降级行为
+            try {
+                enhancer.release()
+            } catch (_: Exception) {
+            }
+            loudnessEnhancer = null
+            false
+        }
     }
     
     fun setPlaybackSpeed(speed: Float) {

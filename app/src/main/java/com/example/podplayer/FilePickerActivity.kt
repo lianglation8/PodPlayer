@@ -70,6 +70,11 @@ class FilePickerActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_file_picker)
 
+        // ✅ 顶部系统标题栏与播放页（MainActivity）同款样式：
+        //    #009966 深绿背景 + 亮黄"PodPlayer"居中 + 左侧 Logo，
+        //    替代默认主题的蓝/紫色标题栏与应用名"音乐播放器"
+        setupAppTitleBar()
+
         titleTextView = findViewById(R.id.titleTextView)
         emptyTextView = findViewById(R.id.emptyTextView)
         backButton = findViewById(R.id.backButton)

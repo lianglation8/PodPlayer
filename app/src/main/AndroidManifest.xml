@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- ✅ 网络权限：RSS 播客订阅源下载与音频流播放（ExoPlayer 播 http/https 流必需） -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <!-- ✅ 音频媒体读取权限：用于"添加音乐"文件选择页面扫描设备中的音乐文件 -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission
@@ -22,6 +24,7 @@
         android:label="音乐播放器"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
+        android:usesCleartextTraffic="true"
         android:theme="@style/Theme.PodPlayer">
 
         <!-- ✅ configChanges：横竖屏切换不再重建 Activity，播放中的音乐不会中断/从头开始 -->
@@ -48,6 +51,11 @@
         <!-- ✅ 播放列表歌曲页面：显示该列表内的音乐文件，可添加/移除歌曲 -->
         <activity
             android:name=".PlaylistDetailActivity"
+            android:exported="false" />
+
+        <!-- ✅ 播客节目页面：按 RSS 地址联网拉取节目列表，点击节目播放网络音频流 -->
+        <activity
+            android:name=".RssEpisodeActivity"
             android:exported="false" />
 
         <!-- ✅ 前台播放服务：持有媒体会话，提供锁屏/通知栏/耳机的播放控制 -->

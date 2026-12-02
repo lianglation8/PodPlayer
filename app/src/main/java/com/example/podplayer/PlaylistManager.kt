@@ -1,6 +1,8 @@
 package com.example.podplayer
 
 import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -98,5 +100,47 @@ object PlaylistManager {
         playlist.songUris.removeAt(index)
         save(context, playlists)
         return true
+    }
+
+    // ✅ 文件体检：检查一批歌曲 URI 对应的文件是否仍可访问（列表展示后的后台核对用）：
+    //    向 ContentProvider 查询该 URI 是否仍有记录——文件在手机上被手动删除后，
+    //    MediaStore / 文档提供器的查询会返回空游标或 null；授权失效会抛 SecurityException，
+    //    均视为"已不存在"。查询是 IO 操作，应在后台线程调用。
+    //    仅检查本地来源（content://、file://）；网络流等其它 scheme 不在检查范围。
+    fun findMissingUris(context: Context, uris: List<String>): List<String> {
+        val missing = mutableListOf<String>()
+        for (uriString in uris) {
+            if (!uriString.startsWith("content://") && !uriString.startsWith("file://")) continue
+            val exists = try {
+                val cursor = context.contentResolver.query(
+                    Uri.parse(uriString),
+                    arrayOf(OpenableColumns.DISPLAY_NAME),
+                    null, null, null
+                )
+                cursor?.use { it.moveToFirst() } ?: false
+            } catch (_: Exception) {
+                false
+            }
+            if (!exists) missing.add(uriString)
+        }
+        return missing
+    }
+
+    // ✅ 批量移除播放列表中指定 URI 的歌曲（多选"移除所选"用），返回实际移除数量：
+    //    一次 load/save，避免逐条 removeSongAt 反复读写持久化
+    fun removeSongsByUris(context: Context, playlistId: Long, uris: Set<String>): Int {
+        if (uris.isEmpty()) return 0
+        val playlists = load(context)
+        val playlist = playlists.firstOrNull { it.id == playlistId } ?: return 0
+        var removed = 0
+        val iterator = playlist.songUris.iterator()
+        while (iterator.hasNext()) {
+            if (iterator.next() in uris) {
+                iterator.remove()
+                removed++
+            }
+        }
+        if (removed > 0) save(context, playlists)
+        return removed
     }
 }

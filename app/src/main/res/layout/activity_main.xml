@@ -34,7 +34,7 @@
                 android:id="@+id/currentPlaylistLabelTextView"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:background="@drawable/bg_playlist_label"
+                android:background="@drawable/bg_radio_tab"
                 android:paddingStart="10dp"
                 android:paddingTop="3dp"
                 android:paddingEnd="10dp"
@@ -42,9 +42,26 @@
                 android:maxWidth="150dp"
                 android:maxLines="1"
                 android:ellipsize="end"
-                android:text="全部"
+                android:text="音乐"
                 android:textSize="13sp"
-                android:textColor="#1976D2" />
+                android:textColor="@color/radio_tab_text" />
+
+            <!-- ✅ 电台标签：位于“全部/当前列表”右侧，点击切换到网络电台页面 -->
+            <TextView
+                android:id="@+id/radioTabTextView"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/bg_radio_tab"
+                android:clickable="true"
+                android:focusable="true"
+                android:paddingStart="10dp"
+                android:paddingTop="3dp"
+                android:paddingEnd="10dp"
+                android:paddingBottom="3dp"
+                android:text="电台"
+                android:textColor="@color/radio_tab_text"
+                android:textSize="13sp" />
 
             <!-- 弹性空白：把歌曲数与图标推到行最右侧 -->
             <Space
@@ -81,6 +98,174 @@
         app:layout_constraintBottom_toTopOf="@+id/actionButtonsLayout"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent" />
+
+    <!-- ✅ 网络电台页面：与歌曲列表占用同一区域，由“电台”标签切换显示 -->
+    <LinearLayout
+        android:id="@+id/radioPanel"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:background="#FFFFFF"
+        android:orientation="vertical"
+        android:visibility="gone"
+        app:layout_constraintTop_toBottomOf="@+id/playlistHeaderLayout"
+        app:layout_constraintBottom_toTopOf="@+id/actionButtonsLayout"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <!-- 默认状态：地球图片 + 当前电台信息 -->
+            <ScrollView
+                android:id="@+id/radioInfoContent"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:fillViewport="true">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="20dp"
+                    android:paddingTop="24dp"
+                    android:paddingBottom="20dp">
+
+                    <ImageView
+                        android:layout_width="120dp"
+                        android:layout_height="120dp"
+                        android:contentDescription="世界电台"
+                        android:src="@drawable/ic_radio_globe" />
+
+                    <TextView
+                        android:id="@+id/radioStationNameTextView"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:gravity="center"
+                        android:maxLines="2"
+                        android:ellipsize="end"
+                        android:text="网络电台"
+                        android:textColor="#333333"
+                        android:textSize="24sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/radioLocationTextView"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:maxLines="2"
+                            android:text="输入关键词，搜索世界各地的网络电台"
+                            android:textColor="#555555"
+                            android:textSize="16sp" />
+
+                        <ImageButton
+                            android:id="@+id/radioFavoriteButton"
+                            android:layout_width="44dp"
+                            android:layout_height="44dp"
+                            android:background="?android:attr/selectableItemBackgroundBorderless"
+                            android:contentDescription="收藏电台"
+                            android:padding="9dp"
+                            android:src="@drawable/ic_favorite_border" />
+
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/radioTagsTextView"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center"
+                        android:text="标签、语言、编码格式会显示在这里"
+                        android:textColor="#666666"
+                        android:textSize="16sp" />
+
+                </LinearLayout>
+
+            </ScrollView>
+
+            <!-- 搜索结果：搜索时覆盖地球和当前电台信息 -->
+            <LinearLayout
+                android:id="@+id/radioResultsContainer"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="#FFFFFF"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/radioSearchStatusTextView"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:padding="12dp"
+                    android:text="正在查找电台…"
+                    android:textColor="#777777"
+                    android:textSize="15sp" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/radioResultsRecyclerView"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:clipToPadding="false"
+                    android:paddingBottom="8dp" />
+
+            </LinearLayout>
+
+        </FrameLayout>
+
+        <!-- 第三行：关键词搜索框 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#F3F6F8"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="8dp">
+
+            <EditText
+                android:id="@+id/radioSearchEditText"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:background="@android:drawable/edit_text"
+                android:hint="搜索电台名称或标签，例如：粤语、Jazz、新闻"
+                android:imeOptions="actionSearch"
+                android:inputType="text"
+                android:maxLines="1"
+                android:paddingHorizontal="12dp"
+                android:singleLine="true"
+                android:textColor="#333333"
+                android:textColorHint="#999999"
+                android:textSize="16sp" />
+
+            <ImageButton
+                android:id="@+id/radioSearchButton"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="6dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="搜索电台"
+                android:padding="8dp"
+                android:src="@drawable/ic_search"
+                app:tint="#1976D2" />
+
+        </LinearLayout>
+
+    </LinearLayout>
 
     <!-- ✅ 四个功能按钮（播放列表下方，播放器上方） -->
     <LinearLayout
@@ -151,18 +336,19 @@
 
     </LinearLayout>
 
-    <!-- ✅ 当前播放歌曲信息 panel：背景用标题栏同色 RGB(180,225,180)，
-         文字用标题栏"PodPlayer"同色 RGB(135,0,20)，与上方歌曲列表明显区分 -->
+    <!-- ✅ 当前播放歌曲信息行（播放/暂停键上方）：与系统标题栏同色系——
+         背景 @color/title_bar_background（#009966 深绿），文字 @color/title_bar_text（#FFFF66 亮黄），
+         颜色集中在 colors.xml 定义，改色一处全局生效 -->
     <TextView
         android:id="@+id/songTitleTextView"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="歌曲标题 - 艺术家"
         android:textSize="16sp"
-        android:textColor="#870014"
+        android:textColor="@color/title_bar_text"
         android:gravity="center"
         android:padding="8dp"
-        android:background="#B4E1B4"
+        android:background="@color/title_bar_background"
         app:layout_constraintBottom_toTopOf="@+id/seekBarLayout"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent" />

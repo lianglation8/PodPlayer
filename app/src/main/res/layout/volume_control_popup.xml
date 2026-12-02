@@ -24,45 +24,6 @@
         android:progress="100"
         android:layout_marginBottom="8dp" />
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center">
-
-        <Button
-            android:id="@+id/volume50Button"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="50%"
-            android:textSize="12sp"
-            android:layout_marginEnd="4dp" />
-
-        <Button
-            android:id="@+id/volume100Button"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="100%"
-            android:textSize="12sp"
-            android:layout_marginEnd="4dp" />
-
-        <Button
-            android:id="@+id/volume200Button"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="200%"
-            android:textSize="12sp"
-            android:layout_marginEnd="4dp" />
-
-        <Button
-            android:id="@+id/volume300Button"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="300%"
-            android:textSize="12sp" />
-
-    </LinearLayout>
-
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"

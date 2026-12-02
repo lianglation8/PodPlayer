@@ -109,14 +109,17 @@ class PlaybackService : Service() {
         }
 
         override fun onSkipToNext() {
+            if (PlaybackQueue.currentSong?.isLiveRadio == true) return
             skipTo(PlaybackQueue.nextIndex(auto = false))
         }
 
         override fun onSkipToPrevious() {
+            if (PlaybackQueue.currentSong?.isLiveRadio == true) return
             skipTo(PlaybackQueue.previousIndex())
         }
 
         override fun onSeekTo(pos: Long) {
+            if (PlaybackQueue.currentSong?.isLiveRadio == true) return
             AudioPlayerManager.seekTo(pos)
             updateMediaSessionState()
         }
@@ -216,6 +219,8 @@ class PlaybackService : Service() {
 
     // ✅ 把播放器状态同步给媒体会话（锁屏进度条与按钮状态的数据来源）
     private fun updateMediaSessionState() {
+        val song = PlaybackQueue.currentSong
+        val liveRadio = song?.isLiveRadio == true
         val state = when {
             !AudioPlayerManager.isPlaybackActive() -> PlaybackStateCompat.STATE_NONE
             AudioPlayerManager.isBuffering() -> PlaybackStateCompat.STATE_BUFFERING
@@ -224,14 +229,26 @@ class PlaybackService : Service() {
         }
         val speed =
             if (state == PlaybackStateCompat.STATE_PLAYING) AudioPlayerManager.currentSpeed else 0f
+        val actions = if (liveRadio) {
+            PlaybackStateCompat.ACTION_PLAY or
+                PlaybackStateCompat.ACTION_PAUSE or
+                PlaybackStateCompat.ACTION_PLAY_PAUSE or
+                PlaybackStateCompat.ACTION_STOP
+        } else {
+            PLAYBACK_ACTIONS
+        }
         mediaSession.setPlaybackState(
             PlaybackStateCompat.Builder()
-                .setActions(PLAYBACK_ACTIONS)
-                .setState(state, AudioPlayerManager.getCurrentPosition(), speed)
+                .setActions(actions)
+                .setState(
+                    state,
+                    if (liveRadio) PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN
+                    else AudioPlayerManager.getCurrentPosition(),
+                    speed
+                )
                 .build()
         )
         // ✅ 同步元数据：锁屏/媒体卡片显示的歌曲标题与艺术家
-        val song = PlaybackQueue.currentSong
         val title = song?.title ?: AudioPlayerManager.currentTitle ?: "音乐播放器"
         val artist = song?.artist ?: AudioPlayerManager.currentArtist ?: ""
         mediaSession.setMetadata(
@@ -240,7 +257,7 @@ class PlaybackService : Service() {
                 .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, artist)
                 .putLong(
                     MediaMetadataCompat.METADATA_KEY_DURATION,
-                    AudioPlayerManager.getDuration()
+                    if (liveRadio) -1L else AudioPlayerManager.getDuration()
                 )
                 .build()
         )
@@ -252,6 +269,7 @@ class PlaybackService : Service() {
         val title = song?.title ?: AudioPlayerManager.currentTitle ?: "音乐播放器"
         val artist = song?.artist ?: AudioPlayerManager.currentArtist ?: ""
         val playing = AudioPlayerManager.isPlaying()
+        val liveRadio = song?.isLiveRadio == true
 
         // 点击通知主体回到播放器界面（已有实例则复用，避免重复创建）
         val contentIntent = PendingIntent.getActivity(
@@ -263,7 +281,7 @@ class PlaybackService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_app_logo)
             .setContentTitle(title)
             .setContentText(artist)
@@ -272,20 +290,32 @@ class PlaybackService : Service() {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
-            // ✅ 三个操作按钮：上一首 / 播放-暂停 / 下一首（紧凑视图全部显示）
-            .addAction(R.drawable.ic_rewind, "上一首", servicePendingIntent(ACTION_PREVIOUS, 11))
-            .addAction(
-                if (playing) R.drawable.ic_pause else R.drawable.ic_play,
-                if (playing) "暂停" else "播放",
-                servicePendingIntent(ACTION_TOGGLE, 12)
+        val playPauseAction = NotificationCompat.Action.Builder(
+            if (playing) R.drawable.ic_pause else R.drawable.ic_play,
+            if (playing) "暂停" else "播放",
+            servicePendingIntent(ACTION_TOGGLE, 12)
+        ).build()
+        val style = androidx.media.app.NotificationCompat.MediaStyle()
+            .setMediaSession(mediaSession.sessionToken)
+        if (liveRadio) {
+            // ✅ 直播流没有可跳转进度；通知栏只保留播放/暂停，避免显示无意义的上一首/下一首。
+            builder.addAction(playPauseAction)
+            style.setShowActionsInCompactView(0)
+        } else {
+            builder.addAction(
+                R.drawable.ic_rewind,
+                "上一首",
+                servicePendingIntent(ACTION_PREVIOUS, 11)
             )
-            .addAction(R.drawable.ic_fast_forward, "下一首", servicePendingIntent(ACTION_NEXT, 13))
-            .setStyle(
-                androidx.media.app.NotificationCompat.MediaStyle()
-                    .setMediaSession(mediaSession.sessionToken)
-                    .setShowActionsInCompactView(0, 1, 2)
+            builder.addAction(playPauseAction)
+            builder.addAction(
+                R.drawable.ic_fast_forward,
+                "下一首",
+                servicePendingIntent(ACTION_NEXT, 13)
             )
-            .build()
+            style.setShowActionsInCompactView(0, 1, 2)
+        }
+        return builder.setStyle(style).build()
     }
 
     private fun servicePendingIntent(action: String, requestCode: Int): PendingIntent =

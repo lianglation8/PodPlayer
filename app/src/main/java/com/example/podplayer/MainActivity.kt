@@ -5,8 +5,11 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.content.Context
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.media.AudioManager
 import android.media.MediaMetadataRetriever
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -65,12 +68,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var radioTabTextView: TextView
     private lateinit var radioPanel: LinearLayout
     private lateinit var radioInfoContent: View
+    private lateinit var radioGlobeImageView: ImageView
     private lateinit var radioResultsContainer: View
     private lateinit var radioResultsRecyclerView: RecyclerView
     private lateinit var radioSearchStatusTextView: TextView
     private lateinit var radioStationNameTextView: TextView
     private lateinit var radioLocationTextView: TextView
     private lateinit var radioTagsTextView: TextView
+    private lateinit var radioConnectionStatusTextView: TextView
     private lateinit var radioFavoriteButton: ImageButton
     private lateinit var radioSearchEditText: EditText
     // ✅ 用户在 label 下拉菜单中显式选择的列表/RSS 名称：
@@ -98,7 +103,31 @@ class MainActivity : AppCompatActivity() {
     private val radioHistory = mutableListOf<RadioStation>()
     private var radioSearchGeneration = 0
     private var radioSearchRunnable: Runnable? = null
+    private var radioHadConnected = false
+    private var radioConnectionTimeoutRunnable: Runnable? = null
+    private var radioInterruptionNotified = false
     private lateinit var radioStationAdapter: RadioStationAdapter
+    // ✅ “网站”页面（MVBOX 作品空间解析）：与歌曲列表共用头部和播放器，只替换中间内容区域
+    private lateinit var webTabTextView: TextView
+    private lateinit var webPanel: LinearLayout
+    private lateinit var webStatusTextView: TextView
+    private lateinit var webTracksRecyclerView: RecyclerView
+    private lateinit var webPageLabelTextView: TextView
+    private lateinit var webPrevButton: Button
+    private lateinit var webNextButton: Button
+    private lateinit var webUrlEditText: EditText
+    private lateinit var webFavoriteButton: ImageButton
+    private lateinit var webParseButton: Button
+    private lateinit var webTrackAdapter: WebTrackAdapter
+    private var isWebMode = false
+    private val webTracks = mutableListOf<MvboxTrack>()
+    private var webSpaceUrl: MvboxWebService.SpaceUrl? = null
+    private var webCurrentPage = 0
+    private var webTotalPages = 0
+    private var webTotalRecords = 0
+    private var webLoading = false
+    // ✅ 解析请求代次：连续点击解析/翻页或界面销毁后，丢弃过期的后台响应（与 radioSearchGeneration 同一模式）
+    private var webParseGeneration = 0
     
     private lateinit var songAdapter: SongAdapter
     private val songList = mutableListOf<Song>()
@@ -129,6 +158,7 @@ class MainActivity : AppCompatActivity() {
         initializeViews()
         setupRecyclerView()
         setupRadioViews()
+        setupWebViews()
         setupClickListeners()
         setupSeekBar()
         setupSpeedOptions()
@@ -159,6 +189,7 @@ class MainActivity : AppCompatActivity() {
         
         // ✅ 未播放状态下强制显示"播放"三角形图标（首次启动时正确显示播放键）
         updatePlayPauseButton()
+        TextDisplayPolicy.applyToActivity(this)
     }
 
     // ✅ 回到前台时的同步逻辑：
@@ -314,14 +345,26 @@ class MainActivity : AppCompatActivity() {
         radioTabTextView = findViewById(R.id.radioTabTextView)
         radioPanel = findViewById(R.id.radioPanel)
         radioInfoContent = findViewById(R.id.radioInfoContent)
+        radioGlobeImageView = findViewById(R.id.radioGlobeImageView)
         radioResultsContainer = findViewById(R.id.radioResultsContainer)
         radioResultsRecyclerView = findViewById(R.id.radioResultsRecyclerView)
         radioSearchStatusTextView = findViewById(R.id.radioSearchStatusTextView)
         radioStationNameTextView = findViewById(R.id.radioStationNameTextView)
         radioLocationTextView = findViewById(R.id.radioLocationTextView)
         radioTagsTextView = findViewById(R.id.radioTagsTextView)
+        radioConnectionStatusTextView = findViewById(R.id.radioConnectionStatusTextView)
         radioFavoriteButton = findViewById(R.id.radioFavoriteButton)
         radioSearchEditText = findViewById(R.id.radioSearchEditText)
+        webTabTextView = findViewById(R.id.webTabTextView)
+        webPanel = findViewById(R.id.webPanel)
+        webStatusTextView = findViewById(R.id.webStatusTextView)
+        webTracksRecyclerView = findViewById(R.id.webTracksRecyclerView)
+        webPageLabelTextView = findViewById(R.id.webPageLabelTextView)
+        webPrevButton = findViewById(R.id.webPrevButton)
+        webNextButton = findViewById(R.id.webNextButton)
+        webUrlEditText = findViewById(R.id.webUrlEditText)
+        webFavoriteButton = findViewById(R.id.webFavoriteButton)
+        webParseButton = findViewById(R.id.webParseButton)
     }
     
     private fun initializeAudioPlayer() {
@@ -343,6 +386,11 @@ class MainActivity : AppCompatActivity() {
                     this@MainActivity.isPlaying = isPlaying
 
                     if (PlaybackQueue.currentSong?.isLiveRadio == true) {
+                        if (isPlaying) {
+                            markRadioConnected()
+                        } else if (AudioPlayerManager.isBuffering()) {
+                            handleRadioBuffering()
+                        }
                         seekBarLayout.visibility = View.GONE
                         stopProgressPolling()
                         updatePlayPauseButton()
@@ -365,14 +413,46 @@ class MainActivity : AppCompatActivity() {
             }
             
             override fun onPlaybackCompleted() {
-                // ✅ "播完自动切歌"已移至 PlaybackService（保证锁屏/后台时也按播放顺序继续），
-                //    界面状态由随后的 onPlaybackStateChanged 自动刷新，这里无需处理
+                runOnUiThread {
+                    if (PlaybackQueue.currentSong?.isLiveRadio == true) {
+                        showRadioConnectionProblem(
+                            if (hasUsableNetwork()) {
+                                "播放中断：本机网络正常，电台服务器关闭了音频流"
+                            } else {
+                                "播放中断：本机网络不可用或已断开"
+                            }
+                        )
+                        isPlaying = false
+                        isSongPrepared = false
+                        updatePlayPauseButton()
+                    }
+                    // ✅ 本地歌曲/播客的自动切歌由 PlaybackService 处理。
+                }
+            }
+
+            override fun onBufferingChanged(isBuffering: Boolean) {
+                runOnUiThread {
+                    if (PlaybackQueue.currentSong?.isLiveRadio != true) return@runOnUiThread
+                    if (isBuffering) {
+                        handleRadioBuffering()
+                    } else if (AudioPlayerManager.isPlaying()) {
+                        markRadioConnected()
+                    }
+                }
             }
 
             override fun onPlayerError(message: String) {
                 runOnUiThread {
                     // ✅ 播放失败（文件损坏或格式不受支持，如 WMA）：明确提示并复位播放状态
                     Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+                    if (PlaybackQueue.currentSong?.isLiveRadio == true) {
+                        val radioMessage = if (hasUsableNetwork()) {
+                            "连接失败：$message"
+                        } else {
+                            "连接失败：本机网络不可用或已断开"
+                        }
+                        showRadioConnectionProblem(radioMessage, showToast = false)
+                    }
                     isPlaying = false
                     isSongPrepared = false
                     stopProgressPolling()
@@ -461,12 +541,18 @@ class MainActivity : AppCompatActivity() {
             }
             showRadioMode()
         }
+        webTabTextView.setOnClickListener {
+            if (!isWebMode) {
+                stopPlaybackForModeSwitch()
+            }
+            showWebMode()
+        }
     }
 
     private fun setupRadioViews() {
-        radioStationAdapter = RadioStationAdapter { station ->
-            finishRadioSelection(station)
-        }
+        radioStationAdapter = RadioStationAdapter(
+            onStationClick = { station -> finishRadioSelection(station) }
+        )
         radioResultsRecyclerView.layoutManager = LinearLayoutManager(this)
         radioResultsRecyclerView.adapter = radioStationAdapter
 
@@ -530,11 +616,377 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    // ============================== 网站（MVBOX 作品空间）==============================
+
+    // ✅ 网站作品的 album 字段固定值：主列表/label 据此识别来源
+    private val webAlbumLabel = "网站"
+
+    // ✅ 网站页面空状态提示（含作品类型说明）
+    private val webHintText: String
+        get() = "输入 MVBOX 作品空间地址（如 space.mvbox.cn/12345/fc/）后点击「解析」，列出可播放的作品。\n" +
+            "类型：fc 翻唱 · yc 原创 · bz 伴奏\n" +
+            "☆ 收藏网址，长按 ☆ 查看已收藏的网站；长按作品可打开作品网页。"
+
+    // ✅ 网站模式与歌曲列表共用头部和播放器，只替换中间内容区域；
+    //    网站作品是普通网络音频（非直播流），播放器区域保持歌曲模式（进度条/倍速/快进快退可用）。
+    private fun showWebMode() {
+        isRadioMode = false
+        isWebMode = true
+        webTabTextView.isSelected = true
+        radioTabTextView.isSelected = false
+        currentPlaylistLabelTextView.isSelected = false
+        currentPlaylistLabelTextView.text = "音乐"
+        radioPanel.visibility = View.GONE
+        webPanel.visibility = View.VISIBLE
+        songListRecyclerView.visibility = View.GONE
+        actionButtonsLayout.visibility = View.GONE
+        songTitleTextView.visibility = View.VISIBLE
+        seekBarLayout.visibility = if (isActiveRadioPlayback()) View.GONE else View.VISIBLE
+        speedButton.isEnabled = true
+        speedButton.alpha = 1f
+        backwardButton.contentDescription = if (isActiveRadioPlayback()) "上一个听过的电台" else "快退"
+        forwardButton.contentDescription = if (isActiveRadioPlayback()) "下一个附近电台" else "快进"
+        updatePlayOrderButtonIcon()
+        refreshWebPlayingHighlight()
+        updateSongCount()
+    }
+
+    // ✅ 网站页面视图与交互：网址框 + ☆收藏 + 解析按钮；列表支持上一页/下一页分页；
+    //    点击作品 → 当前页作品作为播放队列载入主列表并播放（与 RSS 节目页“点击节目即整季入队”一致）。
+    private fun setupWebViews() {
+        webTrackAdapter = WebTrackAdapter(
+            onTrackClick = { track -> playWebTrack(track) },
+            onTrackLongClick = { track -> showWebTrackDialog(track) }
+        )
+        webTracksRecyclerView.layoutManager = LinearLayoutManager(this)
+        webTracksRecyclerView.adapter = webTrackAdapter
+        webStatusTextView.text = webHintText
+        renderWebPageLabel()
+
+        webParseButton.setOnClickListener { parseWebUrl() }
+        webUrlEditText.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_GO) {
+                parseWebUrl()
+                true
+            } else {
+                false
+            }
+        }
+        webPrevButton.setOnClickListener { parseWebPage(-1) }
+        webNextButton.setOnClickListener { parseWebPage(1) }
+        webFavoriteButton.setOnClickListener { toggleWebFavorite() }
+        webFavoriteButton.setOnLongClickListener {
+            showWebFavoritesDialog()
+            true
+        }
+        webUrlEditText.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                updateWebFavoriteIcon()
+            }
+        })
+
+        // ✅ 回填上次输入的网址（只回填不自动解析，避免打开应用即联网）
+        WebFavoritesStore.loadLastUrl(this).takeIf { it.isNotBlank() }?.let { lastUrl ->
+            webUrlEditText.setText(lastUrl)
+            webUrlEditText.setSelection(lastUrl.length)
+        }
+        updateWebFavoriteIcon()
+    }
+
+    // ✅ 解析网址框中的 MVBOX 作品空间地址并加载第 1 页
+    private fun parseWebUrl() {
+        if (webLoading) return
+        val input = webUrlEditText.text.toString()
+        val space = MvboxWebService.parseSpaceUrl(input)
+        if (space == null) {
+            webStatusTextView.text = "网址格式不正确：请输入 MVBOX 作品空间地址，例如 space.mvbox.cn/12345/fc/"
+            Toast.makeText(this, "请输入 MVBOX 作品空间地址，例如 space.mvbox.cn/12345/fc/", Toast.LENGTH_LONG).show()
+            return
+        }
+        // ✅ 地址框回填规范化地址（便于收藏识别与下次使用），并记住本次输入
+        val canonical = MvboxWebService.canonicalUrl(input) ?: input.trim()
+        if (canonical != input.trim()) {
+            webUrlEditText.setText(canonical)
+            webUrlEditText.setSelection(canonical.length)
+        }
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+            .hideSoftInputFromWindow(webUrlEditText.windowToken, 0)
+        webUrlEditText.clearFocus()
+        WebFavoritesStore.saveLastUrl(this, canonical)
+        webSpaceUrl = space
+        loadWebPage(space, 1)
+    }
+
+    // ✅ 上一页/下一页：基于最近一次解析成功的作品空间翻页（step = -1 / +1）
+    private fun parseWebPage(step: Int) {
+        val space = webSpaceUrl
+        if (space == null || webTotalPages <= 0) {
+            Toast.makeText(this, "请先输入网址并点击「解析」", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val target = (webCurrentPage + step).coerceIn(1, webTotalPages)
+        if (target == webCurrentPage) return
+        loadWebPage(space, target)
+    }
+
+    // ✅ 后台线程请求指定页的作品列表；用 webParseGeneration 丢弃过期的响应
+    //    （连续点击解析/翻页或界面销毁后到达的结果不再写入界面，与电台搜索同一模式）
+    private fun loadWebPage(space: MvboxWebService.SpaceUrl, page: Int) {
+        val generation = ++webParseGeneration
+        if (page == 1) {
+            webTotalRecords = 0
+            updateSongCount()
+        }
+        setWebLoading(true)
+        webStatusTextView.text = "正在解析第 $page 页的作品…"
+        thread(name = "web-parse") {
+            val result = runCatching { MvboxWebService.getPage(space.userId, space.opusType, page) }
+            runOnUiThread {
+                if (isFinishing || isDestroyed || generation != webParseGeneration) return@runOnUiThread
+                setWebLoading(false)
+                result.onSuccess { loaded ->
+                    webTracks.clear()
+                    webTracks.addAll(loaded.tracks)
+                    webCurrentPage = loaded.currentPage
+                    webTotalPages = loaded.totalPages
+                    webTotalRecords = loaded.totalRecords
+                    refreshWebPlayingHighlight()
+                    renderWebPageLabel()
+                    updateSongCount()
+                    webStatusTextView.text = if (loaded.tracks.isEmpty()) {
+                        "第 ${loaded.currentPage} 页没有可播放的作品，试试上一页/下一页"
+                    } else {
+                        "第 ${loaded.currentPage} / ${loaded.totalPages} 页，点击作品即可播放"
+                    }
+                }.onFailure { error ->
+                    webTracks.clear()
+                    webCurrentPage = 0
+                    webTotalPages = 0
+                    webTotalRecords = 0
+                    refreshWebPlayingHighlight()
+                    renderWebPageLabel()
+                    updateSongCount()
+                    // ✅ 区分本机断网与 MVBOX 服务器异常，提示更明确
+                    val reason = if (hasUsableNetwork()) error.message ?: "网络异常" else "本机网络不可用或已断开"
+                    webStatusTextView.text = "解析失败：$reason"
+                }
+            }
+        }
+    }
+
+    private fun setWebLoading(loading: Boolean) {
+        webLoading = loading
+        webParseButton.isEnabled = !loading
+        webParseButton.text = if (loading) "解析中…" else "解析"
+        renderWebPageLabel()
+    }
+
+    // ✅ 页码标签与翻页按钮可用状态（第 1 页禁用“上一页”，最后一页禁用“下一页”）
+    private fun renderWebPageLabel() {
+        webPageLabelTextView.text =
+            if (webTotalPages > 0) "第 $webCurrentPage / $webTotalPages 页" else "第 - / - 页"
+        webPrevButton.isEnabled = !webLoading && webCurrentPage > 1
+        webNextButton.isEnabled = !webLoading && webCurrentPage in 1 until webTotalPages
+    }
+    // ✅ 点击作品：当前页的作品列表整体作为播放队列载入主列表，并从点击的作品开始播放
+    //    （与 RSS 节目页一致：播完自动衔接下一首，锁屏/通知栏可切歌，队列快照照常持久化）
+    private fun playWebTrack(track: MvboxTrack) {
+        val index = webTracks.indexOfFirst { it.opusId == track.opusId && it.mediaUrl == track.mediaUrl }
+        if (index == -1) return
+        val songs = webTracks.mapIndexed { i, t -> buildWebSong(t, i) }
+        songList.clear()
+        songList.addAll(songs)
+        songAdapter.notifyDataSetChanged()
+        updateSongCount()
+        playSong(index)
+        refreshWebPlayingHighlight()
+    }
+
+    // ✅ 网站作品 → Song：filePath 为音频直链，sourceType = SOURCE_WEB（按普通网络音频播放，不是直播流）
+    private fun buildWebSong(track: MvboxTrack, index: Int): Song = Song(
+        id = index,
+        title = track.songName,
+        artist = track.albumName,
+        duration = "00:00",
+        durationMillis = 0,
+        album = webAlbumLabel,
+        format = "网络音频",
+        bitrate = "未知",
+        filePath = track.mediaUrl,
+        sourceType = Song.SOURCE_WEB
+    )
+
+    // ✅ 列表中的“正在播放”高亮：按音频直链与当前队列中的网站作品匹配
+    private fun refreshWebPlayingHighlight() {
+        val playing = PlaybackQueue.currentSong
+            ?.takeIf { it.sourceType == Song.SOURCE_WEB }
+            ?.filePath
+        webTrackAdapter.submit(webTracks.toList(), playing)
+    }
+
+    // ✅ 长按作品行：显示作品详情，可播放或用浏览器打开作品网页
+    private fun showWebTrackDialog(track: MvboxTrack) {
+        val visits = if (track.visitTotal > 0) "${track.visitTotal} 次" else "未知"
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(track.songName)
+            .setMessage("专辑：${track.albumName}\n播放次数：$visits\n网页：${track.pageUrl}")
+            .setPositiveButton("播放") { _, _ -> playWebTrack(track) }
+            .setNeutralButton("打开网页") { _, _ -> openWebPage(track.pageUrl) }
+            .setNegativeButton("关闭", null)
+            .create()
+        dialog.show()
+        TextDisplayPolicy.applyToDialog(dialog)
+    }
+
+    private fun showWebFavoriteLongPressMenu(
+        url: String,
+        hostDialog: AlertDialog
+    ) {
+        AlertDialog.Builder(this)
+            .setTitle(url)
+            .setItems(arrayOf("编辑", "删除")) { _, which ->
+                when (which) {
+                    0 -> showEditWebFavoriteDialog(url) {
+                        hostDialog.dismiss()
+                        showWebFavoritesDialog()
+                    }
+                    else -> showDeleteWebFavoriteDialog(url) {
+                        hostDialog.dismiss()
+                        showWebFavoritesDialog()
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun showEditWebFavoriteDialog(
+        oldUrl: String,
+        onDone: () -> Unit
+    ) {
+        val input = EditText(this).apply {
+            hint = "请输入 MVBOX 作品空间地址"
+            setSingleLine(true)
+            setText(oldUrl)
+            setSelection(text.length)
+        }
+        val container = LinearLayout(this).apply {
+            val pad = dp(20)
+            setPadding(pad, pad / 2, pad, 0)
+            addView(input)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("编辑收藏网址")
+            .setView(container)
+            .setPositiveButton("保存") { _, _ ->
+                val canonical = MvboxWebService.canonicalUrl(input.text.toString())
+                if (canonical == null) {
+                    Toast.makeText(
+                        this,
+                        "网址格式不正确，请输入 MVBOX 作品空间地址",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@setPositiveButton
+                }
+                WebFavoritesStore.update(this, oldUrl, canonical)
+                if (webUrlEditText.text.toString().trim() == oldUrl) {
+                    webUrlEditText.setText(canonical)
+                    webUrlEditText.setSelection(canonical.length)
+                    updateWebFavoriteIcon()
+                }
+                Toast.makeText(this, "已更新收藏网址", Toast.LENGTH_SHORT).show()
+                onDone()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showDeleteWebFavoriteDialog(
+        url: String,
+        onDone: () -> Unit
+    ) {
+        AlertDialog.Builder(this)
+            .setTitle("删除收藏网址")
+            .setMessage("确定删除\n$url\n吗？")
+            .setPositiveButton("删除") { _, _ ->
+                WebFavoritesStore.remove(this, url)
+                updateWebFavoriteIcon()
+                Toast.makeText(this, "已删除收藏网址", Toast.LENGTH_SHORT).show()
+                onDone()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun openWebPage(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: Exception) {
+            Toast.makeText(this, "没有可打开网页的应用", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // ✅ 收藏使用的键：规范化后的作品空间地址（输入不合法时返回 null，不允许收藏）
+    private fun currentWebFavoriteKey(): String? =
+        MvboxWebService.canonicalUrl(webUrlEditText.text.toString())
+
+    private fun updateWebFavoriteIcon() {
+        val favorite = currentWebFavoriteKey()?.let { WebFavoritesStore.isFavorite(this, it) } == true
+        webFavoriteButton.setImageResource(if (favorite) R.drawable.ic_favorite else R.drawable.ic_favorite_border)
+        webFavoriteButton.contentDescription =
+            if (favorite) "取消收藏此网站（长按查看已收藏的网站）" else "收藏此网站（长按查看已收藏的网站）"
+    }
+
+    private fun toggleWebFavorite() {
+        val key = currentWebFavoriteKey()
+        if (key == null) {
+            Toast.makeText(this, "请先输入有效的 MVBOX 作品空间地址", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val favorite = WebFavoritesStore.toggle(this, key)
+        updateWebFavoriteIcon()
+        Toast.makeText(this, if (favorite) "已收藏该网站" else "已取消收藏", Toast.LENGTH_SHORT).show()
+    }
+
+    // ✅ 长按 ☆：列出已收藏的网站，点击即填入地址并解析第 1 页
+    private fun showWebFavoritesDialog() {
+        val favorites = WebFavoritesStore.load(this)
+        if (favorites.isEmpty()) {
+            Toast.makeText(this, "还没有收藏的网站：输入作品空间地址后点击 ☆ 收藏", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("已收藏的网站")
+            .setItems(favorites.toTypedArray()) { _, which ->
+                val url = favorites[which]
+                stopPlaybackForModeSwitch()
+                showWebMode()
+                webUrlEditText.setText(url)
+                webUrlEditText.setSelection(url.length)
+                parseWebUrl()
+            }
+            .setNegativeButton("关闭", null)
+            .create()
+        dialog.show()
+        dialog.listView?.setTag(R.id.textDisplayPolicySkipLongClick, true)
+        TextDisplayPolicy.applyToDialog(dialog)
+        dialog.listView?.setOnItemLongClickListener { _, _, position, _ ->
+            val url = favorites.getOrNull(position) ?: return@setOnItemLongClickListener false
+            showWebFavoriteLongPressMenu(url, dialog)
+            true
+        }
+    }
+
     // ✅ 电台模式与歌曲列表共用头部和播放器，只替换中间内容区域。
     private fun showRadioMode() {
         isRadioMode = true
         radioTabTextView.isSelected = true
+        isWebMode = false
+        webTabTextView.isSelected = false
+        webPanel.visibility = View.GONE
         currentPlaylistLabelTextView.isSelected = false
+        currentPlaylistLabelTextView.text = "音乐"
         songListRecyclerView.visibility = View.GONE
         radioPanel.visibility = View.VISIBLE
         actionButtonsLayout.visibility = View.GONE
@@ -559,6 +1011,9 @@ class MainActivity : AppCompatActivity() {
     private fun showMusicMode() {
         isRadioMode = false
         radioTabTextView.isSelected = false
+        isWebMode = false
+        webTabTextView.isSelected = false
+        webPanel.visibility = View.GONE
         currentPlaylistLabelTextView.isSelected = true
         radioPanel.visibility = View.GONE
         songListRecyclerView.visibility = View.VISIBLE
@@ -583,6 +1038,7 @@ class MainActivity : AppCompatActivity() {
         audioPlayerManager.stop()
         PlaybackQueue.clear()
         PlaybackService.stopNow(this)
+        resetRadioConnectionIndicator()
         isPlaying = false
         isSongPrepared = false
         currentSongIndex = -1
@@ -631,6 +1087,141 @@ class MainActivity : AppCompatActivity() {
         radioFavoriteButton.isEnabled = true
         radioFavoriteButton.alpha = 1f
         updateRadioFavoriteIcon()
+    }
+
+    // ✅ 地球图标同时表示电台播放连接状态：正常为蓝色，连接失败为橙色。
+    private fun updateRadioGlobeState(connected: Boolean) {
+        radioGlobeImageView.imageTintList = ColorStateList.valueOf(
+            Color.parseColor(if (connected) "#1976D2" else "#F57C00")
+        )
+        radioGlobeImageView.contentDescription =
+            if (connected) "世界电台" else "电台连接失败"
+    }
+
+    private fun hasUsableNetwork(): Boolean {
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val capabilities = manager.getNetworkCapabilities(manager.activeNetwork) ?: return false
+            return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }
+        @Suppress("DEPRECATION")
+        return manager.activeNetworkInfo?.isConnected == true
+    }
+
+    private fun cancelRadioConnectionTimeout() {
+        radioConnectionTimeoutRunnable?.let { handler.removeCallbacks(it) }
+        radioConnectionTimeoutRunnable = null
+    }
+
+    private fun scheduleRadioConnectionTimeout(
+        delayMillis: Long,
+        message: String
+    ) {
+        cancelRadioConnectionTimeout()
+        val timeout = Runnable {
+            radioConnectionTimeoutRunnable = null
+            if (PlaybackQueue.currentSong?.isLiveRadio != true) return@Runnable
+            val stillConnecting = AudioPlayerManager.isBuffering() &&
+                !AudioPlayerManager.isPlaying()
+            if (stillConnecting) {
+                showRadioConnectionProblem(
+                    if (hasUsableNetwork()) {
+                        message
+                    } else {
+                        "连接失败：本机网络不可用或已断开"
+                    }
+                )
+            }
+        }
+        radioConnectionTimeoutRunnable = timeout
+        handler.postDelayed(timeout, delayMillis)
+    }
+
+    private fun showRadioConnectionStatus(
+        message: String,
+        textColor: String,
+        backgroundColor: String
+    ) {
+        radioConnectionStatusTextView.text = message
+        radioConnectionStatusTextView.setTextColor(Color.parseColor(textColor))
+        radioConnectionStatusTextView.setBackgroundColor(Color.parseColor(backgroundColor))
+        radioConnectionStatusTextView.visibility = View.VISIBLE
+    }
+
+    private fun beginRadioConnecting() {
+        cancelRadioConnectionTimeout()
+        radioHadConnected = false
+        radioInterruptionNotified = false
+        updateRadioGlobeState(connected = true)
+        showRadioConnectionStatus(
+            message = "正在连接电台……",
+            textColor = "#555555",
+            backgroundColor = "#ECEFF1"
+        )
+        scheduleRadioConnectionTimeout(
+            delayMillis = 10_000L,
+            message = "连接超时：网络不可用，或电台服务器没有响应"
+        )
+    }
+
+    private fun handleRadioBuffering() {
+        if (radioHadConnected) {
+            showRadioConnectionStatus(
+                message = "连接中断，正在重新连接……",
+                textColor = "#555555",
+                backgroundColor = "#ECEFF1"
+            )
+            if (radioConnectionTimeoutRunnable == null) {
+                scheduleRadioConnectionTimeout(
+                    delayMillis = 1_500L,
+                    message = "播放中断：网络波动，或电台服务器关闭了音频流"
+                )
+            }
+        } else if (radioConnectionTimeoutRunnable == null) {
+            showRadioConnectionStatus(
+                message = "正在连接电台……",
+                textColor = "#555555",
+                backgroundColor = "#ECEFF1"
+            )
+            scheduleRadioConnectionTimeout(
+                delayMillis = 10_000L,
+                message = "连接超时：网络不可用，或电台服务器没有响应"
+            )
+        }
+    }
+
+    private fun markRadioConnected() {
+        cancelRadioConnectionTimeout()
+        radioHadConnected = true
+        radioInterruptionNotified = false
+        updateRadioGlobeState(connected = true)
+        radioConnectionStatusTextView.visibility = View.GONE
+    }
+
+    private fun showRadioConnectionProblem(
+        message: String,
+        showToast: Boolean = true
+    ) {
+        cancelRadioConnectionTimeout()
+        updateRadioGlobeState(connected = false)
+        showRadioConnectionStatus(
+            message = message,
+            textColor = "#D97706",
+            backgroundColor = "#FFF3E0"
+        )
+        if (showToast && !radioInterruptionNotified) {
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        }
+        radioInterruptionNotified = true
+    }
+
+    private fun resetRadioConnectionIndicator() {
+        cancelRadioConnectionTimeout()
+        radioHadConnected = false
+        radioInterruptionNotified = false
+        updateRadioGlobeState(connected = true)
+        radioConnectionStatusTextView.visibility = View.GONE
     }
 
     private fun updateRadioFavoriteIcon() {
@@ -745,11 +1336,13 @@ class MainActivity : AppCompatActivity() {
         }
         songTitleTextView.maxLines = 3
         songTitleTextView.ellipsize = android.text.TextUtils.TruncateAt.END
+        TextDisplayPolicy.applyToView(songTitleTextView)
         PlaybackQueue.submit(
             listOf(song),
             0,
             PlaybackQueue.ORDER_SEQUENTIAL
         )
+        beginRadioConnecting()
         audioPlayerManager.setPlaybackSpeed(1.0f)
         audioPlayerManager.play(song)
         PlaybackService.start(this)
@@ -1132,6 +1725,11 @@ class MainActivity : AppCompatActivity() {
                 radioSearchEditText.requestFocus()
                 val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
                 imm.showSoftInput(radioSearchEditText, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+            } else if (isWebMode) {
+                // ✅ 网站模式：聚焦网址输入框
+                webUrlEditText.requestFocus()
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+                imm.showSoftInput(webUrlEditText, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
             } else {
                 Toast.makeText(this, "歌曲搜索功能开发中", Toast.LENGTH_SHORT).show()
             }
@@ -1212,7 +1810,9 @@ class MainActivity : AppCompatActivity() {
         }
         
         if (index < 0 || index >= songList.size) return
-        showMusicMode()
+        // ✅ 网站模式下点击作品播放：保持网站页面，不切回歌曲列表
+        if (!isWebMode) showMusicMode()
+        resetRadioConnectionIndicator()
 
         // ✅ 文件已不存在的歌曲：直接拦截并给出明确提示，
         //    而不是启动播放后再由 ExoPlayer 报"播放出错"
@@ -1243,6 +1843,7 @@ class MainActivity : AppCompatActivity() {
         songTitleTextView.text = "${song.title} - ${song.artist}"
         songTitleTextView.maxLines = 2
         songTitleTextView.ellipsize = android.text.TextUtils.TruncateAt.END
+        TextDisplayPolicy.applyToView(songTitleTextView)
         songAdapter.notifyDataSetChanged()
         updateCurrentPlaylistLabel(song)
 
@@ -1297,6 +1898,11 @@ class MainActivity : AppCompatActivity() {
             }
             isSongPrepared = true
             isPlaying = AudioPlayerManager.isPlaying()
+            when {
+                isPlaying -> markRadioConnected()
+                AudioPlayerManager.isBuffering() -> handleRadioBuffering()
+                else -> updateRadioGlobeState(connected = true)
+            }
             updatePlayPauseButton()
             return
         }
@@ -1323,6 +1929,7 @@ class MainActivity : AppCompatActivity() {
         totalTimeTextView.text = formatTime(totalMs)
         updateCurrentPlaylistLabel(song)
         songListRecyclerView.scrollToPosition(listIndex)
+        if (isWebMode) refreshWebPlayingHighlight()
 
         isSongPrepared = true
         saveLastPlayedSong(song)
@@ -1356,6 +1963,11 @@ class MainActivity : AppCompatActivity() {
             currentSongIndex = -1
             isPlaying = AudioPlayerManager.isPlaying()
             isSongPrepared = true
+            when {
+                isPlaying -> markRadioConnected()
+                AudioPlayerManager.isBuffering() -> handleRadioBuffering()
+                else -> updateRadioGlobeState(connected = true)
+            }
             updatePlayPauseButton()
             return true
         }
@@ -1398,6 +2010,7 @@ class MainActivity : AppCompatActivity() {
         currentTimeTextView.text = formatTime(AudioPlayerManager.getCurrentPosition())
         totalTimeTextView.text = formatTime(totalMs)
         songListRecyclerView.scrollToPosition(index)
+        if (isWebMode) refreshWebPlayingHighlight()
 
         isPlaying = AudioPlayerManager.isPlaying()
         isSongPrepared = true
@@ -1673,6 +2286,8 @@ class MainActivity : AppCompatActivity() {
     // ✅ 设置页面：配置文件选择页扫描的音频格式（SharedPreferences 持久化，见 AppSettings）
     private fun showSettingsDialog() {
         val view = layoutInflater.inflate(R.layout.dialog_settings, null)
+        val titleWrapSwitch = view.findViewById<Switch>(R.id.settingsTitleWrapSwitch)
+        titleWrapSwitch.isChecked = AppSettings.isTitleWrapEnabled(this)
         val formatCheckBoxes = mapOf(
             "mp3" to view.findViewById<CheckBox>(R.id.formatCheckBoxMp3),
             "wma" to view.findViewById<CheckBox>(R.id.formatCheckBoxWma),
@@ -1689,12 +2304,14 @@ class MainActivity : AppCompatActivity() {
             checkBox.isChecked = format in savedFormats
         }
 
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle("设置")
             .setView(view)
             .setPositiveButton("保存") { _, _ ->
                 val selected = formatCheckBoxes.filterValues { it.isChecked }.keys
                 AppSettings.setSupportedFormats(this, selected)
+                AppSettings.setTitleWrapEnabled(this, titleWrapSwitch.isChecked)
+                applyTitleWrapPolicy()
                 Toast.makeText(
                     this,
                     "已保存：扫描 ${selected.sorted().joinToString(" / ")} 格式",
@@ -1702,7 +2319,16 @@ class MainActivity : AppCompatActivity() {
                 ).show()
             }
             .setNegativeButton("取消", null)
-            .show()
+            .create()
+        dialog.show()
+        TextDisplayPolicy.applyToDialog(dialog)
+    }
+
+    private fun applyTitleWrapPolicy() {
+        TextDisplayPolicy.applyToActivity(this)
+        songAdapter.notifyDataSetChanged()
+        radioStationAdapter.notifyDataSetChanged()
+        webTrackAdapter.notifyDataSetChanged()
     }
     
     // ✅ 弹出上拉菜单：喜爱电台 / 添加RSS / 添加列表 / 添加音乐
@@ -1710,13 +2336,17 @@ class MainActivity : AppCompatActivity() {
         // gravity = TOP：让菜单在按钮上方弹出（上拉菜单）
         val popupMenu = PopupMenu(this, addButton, Gravity.TOP or Gravity.END)
         popupMenu.menu.add(0, MENU_FAVORITE_RADIO, 0, "喜爱电台")
-        popupMenu.menu.add(0, MENU_ADD_RSS, 1, "添加RSS")
-        popupMenu.menu.add(0, MENU_ADD_PLAYLIST, 2, "添加列表")
-        popupMenu.menu.add(0, MENU_ADD_MUSIC, 3, "添加音乐")
+        popupMenu.menu.add(0, MENU_FAVORITE_WEB, 1, "收藏网址")
+        popupMenu.menu.add(0, MENU_ADD_RSS, 2, "添加RSS")
+        popupMenu.menu.add(0, MENU_ADD_PLAYLIST, 3, "添加列表")
+        popupMenu.menu.add(0, MENU_ADD_MUSIC, 4, "添加音乐")
+        popupMenu.menu.add(0, MENU_SETTINGS, 5, "设置")
         popupMenu.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 MENU_FAVORITE_RADIO ->
                     showFavoriteRadioDialog()
+                MENU_FAVORITE_WEB ->
+                    showWebFavoritesDialog()
                 MENU_ADD_RSS ->
                     // ✅ 弹出 RSS 订阅弹窗（队列式多行 RSS 名称 + 末尾加号新增 RSS 地址）
                     showRssDialog()
@@ -1725,6 +2355,8 @@ class MainActivity : AppCompatActivity() {
                     startActivity(Intent(this, PlaylistActivity::class.java))
                 MENU_ADD_MUSIC ->
                     openMusicFilePicker()
+                MENU_SETTINGS ->
+                    showSettingsDialog()
             }
             true
         }
@@ -1753,14 +2385,30 @@ class MainActivity : AppCompatActivity() {
             )
         }
         lateinit var dialog: AlertDialog
-        val adapter = RadioStationAdapter { station ->
-            dialog.dismiss()
-            playRadioStation(
-                station = station,
-                keyword = "",
-                addCurrentToHistory = true
-            )
+        lateinit var adapter: RadioStationAdapter
+        fun refreshFavorites() {
+            val updated = RadioFavoritesStore.load(this)
+            if (updated.isEmpty()) {
+                dialog.dismiss()
+                Toast.makeText(this, "喜爱电台已清空", Toast.LENGTH_SHORT).show()
+            } else {
+                adapter.submit(updated)
+                dialog.setTitle("喜爱电台（${updated.size}）")
+            }
         }
+        adapter = RadioStationAdapter(
+            onStationClick = { station ->
+                dialog.dismiss()
+                playRadioStation(
+                    station = station,
+                    keyword = "",
+                    addCurrentToHistory = true
+                )
+            },
+            onStationLongClick = { station ->
+                showFavoriteRadioLongPressMenu(station) { refreshFavorites() }
+            }
+        )
         recyclerView.adapter = adapter
         adapter.submit(favorites)
 
@@ -1770,6 +2418,93 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton("关闭", null)
             .create()
         dialog.show()
+        TextDisplayPolicy.applyToDialog(dialog)
+    }
+
+    private fun showFavoriteRadioLongPressMenu(
+        station: RadioStation,
+        onDone: () -> Unit
+    ) {
+        AlertDialog.Builder(this)
+            .setTitle(station.name)
+            .setItems(arrayOf("编辑", "删除")) { _, which ->
+                when (which) {
+                    0 -> showEditFavoriteRadioDialog(station, onDone)
+                    else -> showDeleteFavoriteRadioDialog(station, onDone)
+                }
+            }
+            .show()
+    }
+
+    private fun showEditFavoriteRadioDialog(
+        station: RadioStation,
+        onDone: () -> Unit
+    ) {
+        val nameInput = EditText(this).apply {
+            hint = "请输入电台名称"
+            setSingleLine(true)
+            setText(station.name)
+        }
+        val urlInput = EditText(this).apply {
+            hint = "请输入电台流地址"
+            setSingleLine(true)
+            setText(station.streamUrl)
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = dp(20)
+            setPadding(pad, pad / 2, pad, 0)
+            addView(nameInput)
+            addView(urlInput)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("编辑喜爱电台")
+            .setView(container)
+            .setPositiveButton("保存") { _, _ ->
+                val name = nameInput.text.toString().trim()
+                val rawUrl = urlInput.text.toString().trim()
+                if (name.isEmpty()) {
+                    Toast.makeText(this, "电台名称不能为空", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                if (rawUrl.isEmpty()) {
+                    Toast.makeText(this, "电台流地址不能为空", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                val finalUrl =
+                    if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
+                        rawUrl
+                    } else {
+                        "https://$rawUrl"
+                    }
+                val updated = station.copy(name = name, streamUrl = finalUrl)
+                RadioFavoritesStore.update(this, updated)
+                if (currentRadio?.uuid == updated.uuid) {
+                    currentRadio = updated
+                    saveRadioRuntimeState()
+                    renderCurrentRadio()
+                }
+                Toast.makeText(this, "已更新「$name」", Toast.LENGTH_SHORT).show()
+                onDone()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showDeleteFavoriteRadioDialog(
+        station: RadioStation,
+        onDone: () -> Unit
+    ) {
+        AlertDialog.Builder(this)
+            .setTitle("删除喜爱电台")
+            .setMessage("确定删除「${station.name}」吗？")
+            .setPositiveButton("删除") { _, _ ->
+                RadioFavoritesStore.remove(this, station.uuid)
+                Toast.makeText(this, "已删除「${station.name}」", Toast.LENGTH_SHORT).show()
+                onDone()
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     private fun dp(value: Int): Int =
@@ -1792,6 +2527,7 @@ class MainActivity : AppCompatActivity() {
         recyclerView.adapter = rssAdapter
         rssAdapter.refresh()
         dialog.show()
+        TextDisplayPolicy.applyToDialog(dialog)
     }
 
     // ✅ 弹窗输入 RSS 名称与 RSS 地址，确认后保存并在 RSS 列表弹窗中刷新：
@@ -2070,6 +2806,11 @@ class MainActivity : AppCompatActivity() {
             currentPlaylistLabelTextView.text = "音乐"
             return
         }
+        // ✅ 网站作品（MVBOX 解析出的网络音频）载入主列表时，label 显示「网站」
+        if (song.sourceType == Song.SOURCE_WEB) {
+            currentPlaylistLabelTextView.text = webAlbumLabel
+            return
+        }
         val playlistName = PlaylistManager.load(this)
             .firstOrNull { playlist -> playlist.songUris.contains(song.filePath) }
             ?.name
@@ -2088,10 +2829,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateSongCount() {
-        songCountTextView.text = if (isRadioMode) {
-            if (AudioPlayerManager.isPlaybackActive()) "直播" else "电台"
-        } else {
-            "${songList.size} 首歌曲"
+        songCountTextView.text = when {
+            isRadioMode -> if (AudioPlayerManager.isPlaybackActive()) "直播" else "电台"
+            // ✅ 网站模式：接口返回的整个作品空间总数，而不是当前页的固定条数
+            isWebMode -> if (webTotalRecords > 0) webTotalRecords.toString() else "网站"
+            else -> "${songList.size} 首歌曲"
         }
     }
     
@@ -2112,6 +2854,8 @@ class MainActivity : AppCompatActivity() {
         private const val MENU_ADD_PLAYLIST = 1
         private const val MENU_ADD_MUSIC = 2
         private const val MENU_FAVORITE_RADIO = 3
+        private const val MENU_FAVORITE_WEB = 4
+        private const val MENU_SETTINGS = 5
     }
     
     private fun showSongDetailDialog(song: Song) {
@@ -2135,6 +2879,7 @@ class MainActivity : AppCompatActivity() {
         }
         
         dialog.show()
+        TextDisplayPolicy.applyToDialog(dialog)
     }
     
     // 文件选择器
@@ -2445,7 +3190,9 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
         runnable?.let { handler.removeCallbacks(it) }
         radioSearchRunnable?.let { handler.removeCallbacks(it) }
+        cancelRadioConnectionTimeout()
         radioSearchGeneration++
+        webParseGeneration++
         // ✅ 播放器为进程级单例：界面销毁时只注销监听，绝不 release
         //    （保证横竖屏切换 / 退到后台 / 锁屏时播放连续，锁屏界面仍可控制）
         audioPlayerManager.removePlaybackListener(uiPlayerListener)

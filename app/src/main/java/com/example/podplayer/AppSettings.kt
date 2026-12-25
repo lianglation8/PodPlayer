@@ -9,6 +9,7 @@ object AppSettings {
 
     private const val PREFS_NAME = "app_settings"
     private const val KEY_SUPPORTED_FORMATS = "supported_audio_formats"
+    private const val KEY_TITLE_WRAP_ENABLED = "title_wrap_enabled"
 
     // 全部可配置的音频格式（设置页勾选项）
     // 说明：ExoPlayer 通过平台解码器原生支持 mp3/m4a/aac/flac/ogg/wav；
@@ -34,6 +35,19 @@ object AppSettings {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putStringSet(KEY_SUPPORTED_FORMATS, final)
+            .apply()
+    }
+
+    // ✅ 标题换行：默认开启。关闭后所有展示型 TextView 单行显示，
+    //    超长内容以“…”省略，长按已省略文本可弹窗查看全文。
+    fun isTitleWrapEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_TITLE_WRAP_ENABLED, true)
+
+    fun setTitleWrapEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_TITLE_WRAP_ENABLED, enabled)
             .apply()
     }
 }

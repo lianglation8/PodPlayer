@@ -94,6 +94,7 @@ class FilePickerActivity : AppCompatActivity() {
         selectAllButton.setOnClickListener { selectAllInCurrentFolder() }
         confirmButton.setOnClickListener { confirmSelection() }
 
+        TextDisplayPolicy.applyToActivity(this)
         if (hasAudioPermission()) {
             loadMusicFiles()
         } else {
@@ -285,6 +286,7 @@ class FilePickerActivity : AppCompatActivity() {
             holder.nameTextView.text = folder.substringAfterLast('/')
             holder.countTextView.text = "$count 首音乐"
             holder.itemView.setOnClickListener { openFolder(folder) }
+            TextDisplayPolicy.installRowLongPressPreview(holder.itemView)
         }
     }
 
@@ -325,6 +327,7 @@ class FilePickerActivity : AppCompatActivity() {
             }
             // 点击整行切换勾选状态
             holder.itemView.setOnClickListener { holder.checkBox.toggle() }
+            TextDisplayPolicy.installRowLongPressPreview(holder.itemView)
         }
     }
 }

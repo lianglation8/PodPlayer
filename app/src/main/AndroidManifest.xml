@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- ✅ 网络权限：RSS 播客订阅源下载与音频流播放（ExoPlayer 播 http/https 流必需） -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- ✅ 读取当前网络是否可用，用于区分本机断网与电台服务器无响应 -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- ✅ 音频媒体读取权限：用于"添加音乐"文件选择页面扫描设备中的音乐文件 -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission
@@ -31,7 +33,8 @@
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
-            android:exported="true">
+            android:exported="true"
+            android:windowSoftInputMode="adjustPan">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

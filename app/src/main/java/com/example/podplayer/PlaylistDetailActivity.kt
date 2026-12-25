@@ -84,6 +84,7 @@ class PlaylistDetailActivity : AppCompatActivity() {
         // ✅ "播放列表"按钮：播放当前列表的全部歌曲
         findViewById<Button>(R.id.playAllButton).setOnClickListener { playAllSongs() }
 
+        TextDisplayPolicy.applyToActivity(this)
         reload()
     }
 

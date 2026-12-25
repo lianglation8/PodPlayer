@@ -39,6 +39,7 @@ class PlaylistActivity : AppCompatActivity() {
 
         findViewById<ImageButton>(R.id.backButton).setOnClickListener { finish() }
 
+        TextDisplayPolicy.applyToActivity(this)
         reload()
     }
 
@@ -133,7 +134,7 @@ class PlaylistActivity : AppCompatActivity() {
                         .putExtra(PlaylistDetailActivity.EXTRA_PLAYLIST_NAME, playlist.name)
                     startActivity(intent)
                 }
-                itemView.setOnLongClickListener {
+                TextDisplayPolicy.installRowLongPressPreview(itemView) {
                     showDeletePlaylistDialog(playlist)
                     true
                 }

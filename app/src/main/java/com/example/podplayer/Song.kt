@@ -29,5 +29,7 @@ data class Song(
         const val SOURCE_LOCAL = "local"
         const val SOURCE_RSS = "rss"
         const val SOURCE_RADIO = "radio"
+        // ✅ “网站”页解析出的 MVBOX 作品：可逐首播放的普通网络音频（不是直播流）
+        const val SOURCE_WEB = "web"
     }
 }

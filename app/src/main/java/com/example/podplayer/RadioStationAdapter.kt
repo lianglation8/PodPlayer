@@ -7,7 +7,8 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 
 class RadioStationAdapter(
-    private val onStationClick: (RadioStation) -> Unit
+    private val onStationClick: (RadioStation) -> Unit,
+    private val onStationLongClick: ((RadioStation) -> Unit)? = null
 ) : RecyclerView.Adapter<RadioStationAdapter.StationViewHolder>() {
 
     private val stations = mutableListOf<RadioStation>()
@@ -40,6 +41,16 @@ class RadioStationAdapter(
             location.text = station.locationText
             keywords.text = station.keywordText
             itemView.setOnClickListener { onStationClick(station) }
+            TextDisplayPolicy.installRowLongPressPreview(itemView) {
+                val handler = onStationLongClick ?: return@installRowLongPressPreview false
+                handler(station)
+                true
+            }
+            // 喜爱电台弹窗中，长按必须优先执行“编辑/删除”。
+            itemView.setTag(
+                R.id.textDisplayPolicySkipLongClick,
+                onStationLongClick != null
+            )
         }
     }
 }

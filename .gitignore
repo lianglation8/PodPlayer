@@ -21,3 +21,6 @@ local.properties
 # 临时提交信息文件
 COMMIT_MSG_TMP.txt
 
+# 本地构建日志
+/build_*.log
+

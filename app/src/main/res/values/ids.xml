@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="textDisplayPolicyRecyclerView" type="id" />
+    <item name="textDisplayPolicySkipLongClick" type="id" />
+    <item name="textDisplayPolicyRowInstalled" type="id" />
+    <item name="textDisplayPolicyRowFallback" type="id" />
+</resources>

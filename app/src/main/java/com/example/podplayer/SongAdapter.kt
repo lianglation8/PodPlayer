@@ -100,8 +100,8 @@ class SongAdapter(
                 }
             }
 
-            // ✅ 长按歌曲：进入多选模式并勾选当前行（仅在启用多选的界面生效，如播放列表详情页）
-            itemView.setOnLongClickListener {
+            // ✅ 长按先显示被省略的文本；否则执行原有行长按动作（多选等）。
+            TextDisplayPolicy.installRowLongPressPreview(itemView) {
                 if (selectionEnabled && !selectionMode) {
                     enterSelectionMode(song)
                     true

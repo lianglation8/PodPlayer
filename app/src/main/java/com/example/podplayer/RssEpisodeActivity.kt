@@ -78,6 +78,7 @@ class RssEpisodeActivity : AppCompatActivity() {
         // ✅ 播放器为进程级单例：幂等初始化，保证进程直接从本页冷启动时也能播放
         AudioPlayerManager.init(applicationContext)
 
+        TextDisplayPolicy.applyToActivity(this)
         if (rssUrl.isEmpty()) {
             showLoadError("RSS 地址无效，请删除后重新添加")
         } else {
@@ -225,7 +226,7 @@ class RssEpisodeActivity : AppCompatActivity() {
                     val position = bindingAdapterPosition
                     if (position != RecyclerView.NO_POSITION) playEpisode(position)
                 }
-                itemView.setOnLongClickListener {
+                TextDisplayPolicy.installRowLongPressPreview(itemView) {
                     showEpisodeSummary(episode)
                     true
                 }

@@ -63,6 +63,23 @@
                 android:textColor="@color/radio_tab_text"
                 android:textSize="13sp" />
 
+            <!-- ✅ 网站标签：位于电台标签右侧，点击切换到 MVBOX 作品空间解析页面 -->
+            <TextView
+                android:id="@+id/webTabTextView"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/bg_radio_tab"
+                android:clickable="true"
+                android:focusable="true"
+                android:paddingStart="10dp"
+                android:paddingTop="3dp"
+                android:paddingEnd="10dp"
+                android:paddingBottom="3dp"
+                android:text="网站"
+                android:textColor="@color/radio_tab_text"
+                android:textSize="13sp" />
+
             <!-- 弹性空白：把歌曲数与图标推到行最右侧 -->
             <Space
                 android:layout_width="0dp"
@@ -134,6 +151,7 @@
                     android:paddingBottom="20dp">
 
                     <ImageView
+                        android:id="@+id/radioGlobeImageView"
                         android:layout_width="120dp"
                         android:layout_height="120dp"
                         android:contentDescription="世界电台"
@@ -190,6 +208,19 @@
                         android:text="标签、语言、编码格式会显示在这里"
                         android:textColor="#666666"
                         android:textSize="16sp" />
+
+                    <TextView
+                        android:id="@+id/radioConnectionStatusTextView"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:background="#FFF3E0"
+                        android:gravity="center"
+                        android:padding="10dp"
+                        android:textColor="#D97706"
+                        android:textSize="15sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
 
                 </LinearLayout>
 
@@ -262,6 +293,132 @@
                 android:padding="8dp"
                 android:src="@drawable/ic_search"
                 app:tint="#1976D2" />
+
+        </LinearLayout>
+
+    </LinearLayout>
+
+    <!-- ✅ 网站页面：输入 MVBOX 作品空间地址，解析出可播放的作品列表
+         （与歌曲列表占用同一区域，由“网站”标签切换显示） -->
+    <LinearLayout
+        android:id="@+id/webPanel"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:background="#FFFFFF"
+        android:orientation="vertical"
+        android:visibility="gone"
+        app:layout_constraintTop_toBottomOf="@+id/playlistHeaderLayout"
+        app:layout_constraintBottom_toTopOf="@+id/songTitleTextView"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <!-- 网址输入行固定在面板顶部，软键盘弹出时不会被挡住 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#F3F6F8"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="8dp">
+
+            <EditText
+                android:id="@+id/webUrlEditText"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:background="@android:drawable/edit_text"
+                android:hint="输入 MVBOX 作品空间地址，如 space.mvbox.cn/12345/fc/"
+                android:imeOptions="actionGo"
+                android:inputType="textUri"
+                android:maxLines="1"
+                android:paddingHorizontal="12dp"
+                android:singleLine="true"
+                android:textColor="#333333"
+                android:textColorHint="#999999"
+                android:textSize="16sp" />
+
+            <ImageButton
+                android:id="@+id/webFavoriteButton"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="6dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="收藏网站"
+                android:padding="8dp"
+                android:src="@drawable/ic_favorite_border"
+                app:tint="#1976D2" />
+
+            <Button
+                android:id="@+id/webParseButton"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginStart="6dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="16dp"
+                android:text="解析"
+                android:textSize="16sp" />
+
+        </LinearLayout>
+
+        <!-- 解析状态 / 操作提示 -->
+        <TextView
+            android:id="@+id/webStatusTextView"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="10dp"
+            android:text="输入 MVBOX 作品空间地址后点击「解析」"
+            android:textColor="#777777"
+            android:textSize="15sp" />
+
+        <!-- 当前页的作品列表 -->
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/webTracksRecyclerView"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:clipToPadding="false"
+            android:paddingTop="4dp"
+            android:paddingBottom="8dp" />
+
+        <!-- 分页行：上一页 / 页码 / 下一页 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#F3F6F8"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="4dp">
+
+            <Button
+                android:id="@+id/webPrevButton"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="16dp"
+                android:text="上一页"
+                android:textSize="15sp" />
+
+            <TextView
+                android:id="@+id/webPageLabelTextView"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="第 - / - 页"
+                android:textColor="#555555"
+                android:textSize="15sp" />
+
+            <Button
+                android:id="@+id/webNextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="16dp"
+                android:text="下一页"
+                android:textSize="15sp" />
 
         </LinearLayout>
 
@@ -358,49 +515,43 @@
         android:id="@+id/seekBarLayout"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:paddingHorizontal="16dp"
-        android:paddingVertical="8dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="4dp"
         android:background="#FFFFFF"
         app:layout_constraintBottom_toTopOf="@+id/playerControls"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent">
 
+        <TextView
+            android:id="@+id/currentTimeTextView"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="42dp"
+            android:gravity="center"
+            android:text="00:00"
+            android:textSize="12sp"
+            android:textColor="#666666" />
+
         <SeekBar
             android:id="@+id/seekBar"
-            android:layout_width="match_parent"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginHorizontal="6dp"
             android:max="180000"
             android:progress="0" />
 
-        <LinearLayout
-            android:layout_width="match_parent"
+        <TextView
+            android:id="@+id/totalTimeTextView"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:layout_marginTop="4dp">
-
-            <TextView
-                android:id="@+id/currentTimeTextView"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="00:00"
-                android:textSize="12sp"
-                android:textColor="#666666" />
-
-            <View
-                android:layout_width="0dp"
-                android:layout_height="0dp"
-                android:layout_weight="1" />
-
-            <TextView
-                android:id="@+id/totalTimeTextView"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="03:00"
-                android:textSize="12sp"
-                android:textColor="#666666" />
-
-        </LinearLayout>
+            android:minWidth="42dp"
+            android:gravity="center"
+            android:text="03:00"
+            android:textSize="12sp"
+            android:textColor="#666666" />
 
     </LinearLayout>
 

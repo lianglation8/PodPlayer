@@ -25,6 +25,7 @@ object AudioPlayerManager {
     private var appContext: Context? = null
     private var player: ExoPlayer? = null
     private var currentMediaItem: MediaItem? = null
+    private var currentUri: Uri? = null
     // ✅ 支持多个监听者：界面层与 PlaybackService 各自注册，互不覆盖
     private val playbackListeners = CopyOnWriteArrayList<PlaybackListener>()
     // ✅ 记住当前倍速，播放新媒体时自动应用
@@ -40,6 +41,9 @@ object AudioPlayerManager {
         fun onProgressUpdate(position: Long, duration: Long)
         fun onPlaybackStateChanged(isPlaying: Boolean)
         fun onPlaybackCompleted()
+
+        // ✅ 正在缓冲/重新连接网络流时回调，供电台页面显示断流状态
+        fun onBufferingChanged(isBuffering: Boolean) {}
 
         // ✅ 播放出错（文件缺失、格式不受支持等）时回调，向用户给出明确提示
         fun onPlayerError(message: String) {}
@@ -66,6 +70,7 @@ object AudioPlayerManager {
             setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus = */ false)
             addListener(object : Player.Listener {
                 override fun onPlaybackStateChanged(state: Int) {
+                    notifyBufferingChanged(state == Player.STATE_BUFFERING)
                     when (state) {
                         Player.STATE_READY -> {
                             notifyPlaybackStateChanged(isPlaying)
@@ -83,24 +88,50 @@ object AudioPlayerManager {
 
                 override fun onPlayerError(error: PlaybackException) {
                     // ✅ 此前播放错误被静默吞掉，表现为"无法播放、时间戳不走"；现在明确暴露原因
-                    val reason = when (error.errorCode) {
-                        PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
-                        PlaybackException.ERROR_CODE_IO_NO_PERMISSION,
-                        PlaybackException.ERROR_CODE_IO_UNSPECIFIED ->
-                            "音频文件无法读取"
-                        PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
-                        PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
-                        PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
-                        PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED ->
-                            "音频容器格式不受支持"
-                        PlaybackException.ERROR_CODE_DECODING_FAILED,
-                        PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
-                        PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
-                        PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
-                        PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED ->
-                            "设备缺少该格式的音频解码器（如 WMA）"
-                        else ->
-                            "播放出错"
+                    val isNetworkMedia = currentUri?.scheme?.startsWith("http") == true
+                    val reason = if (isNetworkMedia) {
+                        when (error.errorCode) {
+                            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ->
+                                "无法连接网络服务器（网络不可用或连接被拒绝）"
+                            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+                            PlaybackException.ERROR_CODE_TIMEOUT ->
+                                "连接网络服务器超时"
+                            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ->
+                                "网络服务器返回错误"
+                            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+                            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+                            PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
+                            PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED ->
+                                "网络音频格式不受支持或音频流已损坏"
+                            PlaybackException.ERROR_CODE_DECODING_FAILED,
+                            PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+                            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+                            PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
+                            PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED ->
+                                "设备无法解码该网络音频"
+                            else ->
+                                "网络音频中断或服务器无响应"
+                        }
+                    } else {
+                        when (error.errorCode) {
+                            PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
+                            PlaybackException.ERROR_CODE_IO_NO_PERMISSION,
+                            PlaybackException.ERROR_CODE_IO_UNSPECIFIED ->
+                                "音频文件无法读取"
+                            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+                            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+                            PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
+                            PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED ->
+                                "音频容器格式不受支持"
+                            PlaybackException.ERROR_CODE_DECODING_FAILED,
+                            PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+                            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+                            PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
+                            PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED ->
+                                "设备缺少该格式的音频解码器（如 WMA）"
+                            else ->
+                                "播放出错"
+                        }
                     }
                     notifyError("$reason（${error.errorCodeName}）")
                 }
@@ -126,6 +157,7 @@ object AudioPlayerManager {
     private fun playInternal(uri: Uri, title: String?, artist: String?) {
         currentTitle = title
         currentArtist = artist
+        currentUri = uri
         // ✅ 用局部变量，避免 apply 块内裸写 currentMediaItem 被解析为 ExoPlayer 的同名属性
         // （Player.getCurrentMediaItem() 在 prepare 前为 null，曾导致点击播放即 NPE 闪退）
         val metadata = MediaMetadata.Builder()
@@ -161,8 +193,9 @@ object AudioPlayerManager {
     
     fun resume() {
         val p = player ?: return
-        if (p.playbackState == Player.STATE_IDLE) {
-            // ✅ stop() 后再点播放：重新加载当前曲目从头播放（与旧版行为一致）
+        if (p.playbackState == Player.STATE_IDLE || p.playbackState == Player.STATE_ENDED) {
+            // ✅ stop()/播完后再点播放：重新加载当前曲目。
+            //    对电台而言，这也是流结束后的重新连接入口。
             val item = currentMediaItem ?: return
             p.setMediaItem(item)
             p.prepare()
@@ -294,6 +327,10 @@ object AudioPlayerManager {
 
     private fun notifyPlaybackCompleted() {
         playbackListeners.forEach { it.onPlaybackCompleted() }
+    }
+
+    private fun notifyBufferingChanged(isBuffering: Boolean) {
+        playbackListeners.forEach { it.onBufferingChanged(isBuffering) }
     }
 
     private fun notifyError(message: String) {

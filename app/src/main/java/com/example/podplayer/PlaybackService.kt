@@ -64,6 +64,7 @@ class PlaybackService : Service() {
     private lateinit var mediaSession: MediaSessionCompat
     private val mainHandler = Handler(Looper.getMainLooper())
     private var isForegroundStarted = false
+    private var radioInterrupted = false
 
     // ✅ 播放器事件 → 刷新媒体会话状态与通知（播放/暂停图标、进度条）
     private val playerListener = object : AudioPlayerManager.PlaybackListener {
@@ -71,6 +72,7 @@ class PlaybackService : Service() {
 
         override fun onPlaybackStateChanged(isPlaying: Boolean) {
             mainHandler.post {
+                if (isPlaying) radioInterrupted = false
                 updateMediaSessionState()
                 if (isForegroundStarted) {
                     notifyNotification(buildNotification())
@@ -80,17 +82,44 @@ class PlaybackService : Service() {
 
         override fun onPlaybackCompleted() {
             // ✅ 播完自动切歌（按播放顺序），锁屏状态下也能继续
-            mainHandler.post { handlePlaybackCompleted() }
+            mainHandler.post {
+                if (PlaybackQueue.currentSong?.isLiveRadio == true) {
+                    radioInterrupted = true
+                    updateMediaSessionState()
+                    if (isForegroundStarted) notifyNotification(buildNotification())
+                } else {
+                    handlePlaybackCompleted()
+                }
+            }
+        }
+
+        override fun onBufferingChanged(isBuffering: Boolean) {
+            if (PlaybackQueue.currentSong?.isLiveRadio != true) return
+            mainHandler.post {
+                // 缓冲开始表示断流；只有重新进入真正播放状态才清除断流标记。
+                // 不能因错误后的 IDLE 回调把“连接中断”状态误清掉。
+                if (isBuffering && !AudioPlayerManager.isPlaying()) {
+                    radioInterrupted = true
+                }
+                updateMediaSessionState()
+                if (isForegroundStarted) notifyNotification(buildNotification())
+            }
         }
 
         override fun onPlayerError(message: String) {
-            // 出错时界面层已有提示；这里无需额外处理
+            if (PlaybackQueue.currentSong?.isLiveRadio != true) return
+            mainHandler.post {
+                radioInterrupted = true
+                updateMediaSessionState()
+                if (isForegroundStarted) notifyNotification(buildNotification())
+            }
         }
     }
 
     // ✅ 媒体会话回调：锁屏控件 / 耳机按键 / 系统媒体卡片 的统一控制入口
     private val sessionCallback = object : MediaSessionCompat.Callback() {
         override fun onPlay() {
+            radioInterrupted = false
             if (AudioPlayerManager.isPlaybackActive()) {
                 AudioPlayerManager.resume()
             } else {
@@ -192,6 +221,12 @@ class PlaybackService : Service() {
     // ✅ 一首歌播完后的自动切歌逻辑（与界面设置的播放顺序一致；
     //    单曲循环由播放器 REPEAT_MODE_ONE 无缝实现，不会走到这里）
     private fun handlePlaybackCompleted() {
+        if (PlaybackQueue.currentSong?.isLiveRadio == true) {
+            radioInterrupted = true
+            updateMediaSessionState()
+            if (isForegroundStarted) notifyNotification(buildNotification())
+            return
+        }
         val next = PlaybackQueue.nextIndex(auto = true)
         if (next == -1) {
             // ✅ 顺序模式播完整个列表：停止播放、移除通知并结束服务
@@ -270,6 +305,8 @@ class PlaybackService : Service() {
         val artist = song?.artist ?: AudioPlayerManager.currentArtist ?: ""
         val playing = AudioPlayerManager.isPlaying()
         val liveRadio = song?.isLiveRadio == true
+        val notificationText =
+            if (liveRadio && radioInterrupted) "连接中断，点击播放重试" else artist
 
         // 点击通知主体回到播放器界面（已有实例则复用，避免重复创建）
         val contentIntent = PendingIntent.getActivity(
@@ -284,7 +321,7 @@ class PlaybackService : Service() {
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_app_logo)
             .setContentTitle(title)
-            .setContentText(artist)
+            .setContentText(notificationText)
             .setContentIntent(contentIntent)
             .setDeleteIntent(servicePendingIntent(ACTION_STOP, 10))
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

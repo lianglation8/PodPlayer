@@ -36,6 +36,26 @@ object RadioFavoritesStore {
         load(context).any { it.uuid == station.uuid }
 
     @Synchronized
+    fun update(context: Context, station: RadioStation): Boolean {
+        val stations = load(context)
+        val index = stations.indexOfFirst { it.uuid == station.uuid }
+        if (index == -1) return false
+        val updated = stations.toMutableList()
+        updated[index] = station
+        save(context, updated)
+        return true
+    }
+
+    @Synchronized
+    fun remove(context: Context, uuid: String): Boolean {
+        val stations = load(context)
+        val updated = stations.filterNot { it.uuid == uuid }
+        if (updated.size == stations.size) return false
+        save(context, updated)
+        return true
+    }
+
+    @Synchronized
     fun toggle(context: Context, station: RadioStation): Boolean {
         val stations = load(context)
         val existing = stations.any { it.uuid == station.uuid }
